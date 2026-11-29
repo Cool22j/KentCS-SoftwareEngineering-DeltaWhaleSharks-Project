@@ -233,32 +233,81 @@ if deck_col is not None and st.session_state["deck"] is not None:
             else:
                 max_size = 60
                 
-            # Compact inline Add Card form                
-            with st.form("add_card_form", clear_on_submit=True):
-                add_col1, add_col2 = st.columns([3.5, 1])
-                with add_col1:
-                    card_name = st.text_input(
-                        "Add a card",
-                        placeholder="Add card by name…",
-                        label_visibility="collapsed",
-                    )
-                with add_col2:
-                    add_card = st.form_submit_button("Add", use_container_width=True)
+            # Add Card - Database search to ensure they are real                
+            if "card_search_results" not in st.session_state:
+                st.session_state["card_search_results"] = []
+            if "card_search_query" not in st.session_state:
+                st.session_state["card_search_query"] = ""
 
-            if add_card:
-                card_name = card_name.strip()
-                if card_name == "":
-                    st.warning("Please enter a card name")
-                else:
-                    found = False
-                    for card in cards:
-                        if card["name"].lower() == card_name.lower():
-                            card["qty"] += 1
-                            found = True
-                            break
-                    if not found:
-                        cards.append({"name": card_name, "qty": 1})
+            search_col, clear_col = st.columns([4, 1])
+            with search_col:
+                card_search = st.text_input(
+                    "Add a card",
+                    placeholder="Search database by name…",
+                    label_visibility="collapsed",
+                )
+            with clear_col:
+                if st.button("Clear", use_container_width=True):
+                    st.session_state["card_search_results"] = []
+                    st.session_state["card_search_query"] = ""
                     st.rerun()
+
+            if card_search.strip() != st.session_state["card_search_query"]:
+                st.session_state["card_search_query"] = card_search.strip()
+                if card_search.strip():
+                    st.session_state["card_search_results"] = db.search_cards(
+                        card_search.strip(), limit=6
+                    )
+                else:
+                    st.session_state["card_search_results"] = []
+
+            for result in st.session_state["card_search_results"]:
+                r_img, r_info, r_add = st.columns([0.8, 3.5, 0.8])
+                with r_img:
+                    img_url = (
+                        (result.get("image_uris") or {}).get("small")
+                        or (((result.get("card_faces") or [{}])[0]).get("image_uris") or {}).get("small")
+                    )
+                    if img_url:
+                        st.image(img_url, width=50)
+                with r_info:
+                    #price = result.get("prices", {}).get("usd")
+                    #price_str = f" · ${float(price):.2f}" if price else ""
+                    st.markdown(f"**{result['name']}**")
+                    st.caption(
+                        f"{result.get('mana_cost', '')} · "
+                        f"{result.get('type_line', '').split('—')[0].strip()}"
+                        #f"{price_str}"
+                    )
+                with r_add:
+                    if st.button("Add", key=f"add_{result['id']}"):
+                        current_total = sum(c["qty"] for c in cards)
+                        if current_total >= max_size:
+                            st.warning(f"Deck is already at {max_size} cards.")
+                        else:
+                            found = False
+                            for card in cards:
+                                if card["name"].lower() == result["name"].lower():
+                                    card["qty"] += 1
+                                    found = True
+                                    break
+                            if not found:
+                                cards.append({
+                                    "name":            result["name"],
+                                    "qty":             1,
+                                    "role":            "added",
+                                    "image_uris":      result.get("image_uris"),
+                                    "card_faces":      result.get("card_faces"),
+                                    #"usd_price":       result.get("prices", {}).get("usd"),
+                                    "popularity_rank": None,
+                                })
+                            st.session_state["card_search_results"] = []
+                            st.session_state["card_search_query"] = ""
+                            st.rerun()
+
+            if card_search.strip() and not st.session_state["card_search_results"]:
+                st.warning("No cards found matching that name.")
+
 
             # Scrollable card list inside the deck panel
             cards_box = st.container(height=440, border=False)
