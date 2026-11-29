@@ -227,7 +227,13 @@ if deck_col is not None and st.session_state["deck"] is not None:
                     except (pymongo.errors.PyMongoError, RuntimeError, ValueError) as error:
                         st.error(f"Could not save deck: {error}")
 
-            # Compact inline Add Card form
+            # Max cards 60 for all except Commander (100)
+            if deck["format"].lower() == "commander":
+                max_size = 100
+            else:
+                max_size = 60
+                
+            # Compact inline Add Card form                
             with st.form("add_card_form", clear_on_submit=True):
                 add_col1, add_col2 = st.columns([3.5, 1])
                 with add_col1:
@@ -288,8 +294,11 @@ if deck_col is not None and st.session_state["deck"] is not None:
                         st.markdown(f"**{card['qty']}**")
                     with c5:
                         if st.button("+", key=f"plus_{i}"):
-                            card["qty"] += 1
-                            st.rerun()
+                            if sum(c["qty"] for c in cards) < max_size:
+                                card["qty"] += 1
+                                st.rerun()
+                            else:
+                                st.warning(f"Deck is at {max_size} cards.")
                     with c6:
                         if st.button("✕", key=f"remove_{i}"):
                             cards.pop(i)
