@@ -107,8 +107,18 @@ deck.setdefault("tags", [])
 st.write("Format:", deck["format"])
 st.write("Colors:", deck["colors"])
 with st.container(border = True):
-    st.write("Tags:", ", ".join(deck["tags"]))
-
+    st.write("Tags:")
+    st.caption("Click a tag to remove it")
+    if deck['tags']:
+        #columns for tags
+        tagCols = st.columns(len(deck['tags']), gap="xxsmall")
+        for i, tag in enumerate(deck["tags"]):
+            with tagCols[i]:
+                if st.button(tag, key=f"tag_{i}", use_container_width=True):
+                    deck["tags"].remove(tag)
+                    st.rerun()
+    else:
+        st.write("No tags yet.")
     deck["tags"] = createTag(deck.get("tags", []))
 
 
@@ -253,7 +263,7 @@ if st.button("Save Deck", disabled=not user_id):
             colors=deck["colors"],
             strategy=deck["strategy"],
             deck_cards=cards,
-             tags=deck["tags"],
+            tags=deck["tags"],
         )
         if updated:
             st.success("Deck updated!")
