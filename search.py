@@ -606,47 +606,37 @@ def search(isEditing=False, deck=None):
     # This section handles the search.
     if query and query.strip():
         try:
-            # Search by name or get cards to filter by type.
+            # Reset page to 1 whenever search query or mode changes
+            query_track_key = f"{prefix}last_search_query"
+            page_state_key = f"{prefix}search_page"
+            current_query_sig = f"{search_mode}:{query.strip().lower()}"
+
+            if st.session_state.get(query_track_key) != current_query_sig:
+                st.session_state[query_track_key] = current_query_sig
+                st.session_state[page_state_key] = 1
+
+            current_page = max(1, st.session_state.get(page_state_key, 1))
+
+            # Query one deduplicated page directly from MongoDB across the full catalog
             if search_mode == "By Name":
-                raw_results = db.search_cards(query, limit=350)
+                raw_page, total_cards = db.search_cards_page(
+                    name=query, page=current_page, page_size=CARDS_PER_PAGE
+                )
             else:
-                raw_results = db.search_cards("", limit=500, card_type=card_type)
+                raw_page, total_cards = db.search_cards_page(
+                    card_type=card_type, page=current_page, page_size=CARDS_PER_PAGE
+                )
 
-            # Keep only one result for each card name, preferring printings with images.
-            unique_cards = {}
-            for card in raw_results:
-                card_name = card.get("name", "")
-                if not card_name:
-                    continue
-                image_url = get_card_image_url(card)
-                if card_name not in unique_cards:
-                    unique_cards[card_name] = (card, image_url)
-                elif image_url and not unique_cards[card_name][1]:
-                    unique_cards[card_name] = (card, image_url)
-
-            results = list(unique_cards.values())
+            page_cards = [(card, get_card_image_url(card)) for card in raw_page]
 
             # Display the results if cards were found.
-            if results:
-                total_cards = len(results)
+            if total_cards > 0 and page_cards:
                 total_pages = max(1, (total_cards + CARDS_PER_PAGE - 1) // CARDS_PER_PAGE)
-
-                # Reset page to 1 whenever search query or mode changes
-                query_track_key = f"{prefix}last_search_query"
-                page_state_key = f"{prefix}search_page"
-                current_query_sig = f"{search_mode}:{query.strip().lower()}"
-
-                if st.session_state.get(query_track_key) != current_query_sig:
-                    st.session_state[query_track_key] = current_query_sig
-                    st.session_state[page_state_key] = 1
-
-                current_page = st.session_state.get(page_state_key, 1)
                 current_page = max(1, min(current_page, total_pages))
                 st.session_state[page_state_key] = current_page
 
                 start_idx = (current_page - 1) * CARDS_PER_PAGE
-                end_idx = min(start_idx + CARDS_PER_PAGE, total_cards)
-                page_cards = results[start_idx:end_idx]
+                end_idx = min(start_idx + len(page_cards), total_cards)
 
                 # Header info and pagination
                 if total_pages > 1:
@@ -719,9 +709,10 @@ def search(isEditing=False, deck=None):
                             if (
                                 tile_res.clicked is not None
                                 and isinstance(tile_res.clicked, int)
-                                and 0 <= tile_res.clicked < total_cards
                             ):
-                                clicked_card = results[tile_res.clicked][0]
+                                page_offset = tile_res.clicked - start_idx
+                                if 0 <= page_offset < len(page_cards):
+                                    clicked_card = page_cards[page_offset][0]
 
                             # If editing, allow user to add cards to a deck
                             if isEditing and deck is not None:

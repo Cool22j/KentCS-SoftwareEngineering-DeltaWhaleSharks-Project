@@ -81,6 +81,7 @@ def _extract_response_text(data):
 
 def _read_stream_or_json(response):
     """Read SSE stream (or plain JSON) from Rocky so the reverse proxy never 504s."""
+    response.encoding = "utf-8"
     content_type = response.headers.get("Content-Type", "")
     if "text/event-stream" not in content_type:
         text = _extract_response_text(response.json())
@@ -252,6 +253,7 @@ def stream_rocky_chat(
         timeout=(15, 240),
     ) as response:
         response.raise_for_status()
+        response.encoding = "utf-8"
         content_type = response.headers.get("Content-Type", "")
         if "text/event-stream" not in content_type:
             text = _extract_response_text(response.json())

@@ -4,9 +4,19 @@ import user_database as udb
 from pages import deckInventory
 from search import search
 from owned import load_owned_counts, owned_badge, deck_owned_summary
+from pricing import (
+    card_unit_price,
+    deck_total_cost,
+    enrich_cards_pricing,
+    format_usd,
+    tcgplayer_deck_url,
+)
 
 
 deck = st.session_state.get("deckToEdit")
+if not deck:
+    st.info("Select a deck from Deck Inventory to edit.")
+    st.stop()
 
 #create tags method
 def createTag(current_tags = None):
@@ -60,15 +70,15 @@ def createTag(current_tags = None):
 
 
 
-colors= {
-    "W": "255, 255, 220",  
-    "U": "70, 130, 220",  
-    "B": "130, 90, 160", 
-    "R": "220, 75, 60",  
-    "G": "70, 160, 90",  
+colors = {
+    "W": "255, 255, 220",
+    "U": "70, 130, 220",
+    "B": "130, 90, 160",
+    "R": "220, 75, 60",
+    "G": "70, 160, 90",
 }
 
-#set gradient background
+# set gradient background
 deckColor = deck.get("colors", "")
 if isinstance(deckColor, str):
     deckColor = [c.strip() for c in deckColor.split(",")]
@@ -104,8 +114,19 @@ search(True, deck)
 #if a deck was created before the tag dict, add it in
 deck.setdefault("tags", [])
 
-st.write("Format:", deck["format"])
-st.write("Colors:", deck["colors"])
+price_map = enrich_cards_pricing(deck["cards"])
+total_cost, _ = deck_total_cost(deck["cards"], price_map)
+
+meta_col1, meta_col2, meta_col3, meta_col4 = st.columns([1, 1, 1, 1.2])
+with meta_col1:
+    st.metric("Format", deck["format"])
+with meta_col2:
+    st.metric("Colors", deck["colors"] or "Colorless")
+with meta_col3:
+    st.metric("Estimated Cost", format_usd(total_cost))
+with meta_col4:
+    st.write("")
+    st.link_button("Buy Deck on TCGplayer", tcgplayer_deck_url(deck["cards"]), use_container_width=True)
 with st.container(border = True):
     st.write("Tags:")
     st.caption("Click a tag to remove it")
@@ -163,7 +184,9 @@ for i, card in enumerate(deck["cards"]):
                         st.image(image_url, use_container_width=True)
                     else:
                         st.caption("Image unavailable (This may be a basic land)")
-                    st.caption(f"X {card['qty']}")
+                    unit_usd = card_unit_price(card, price_map)
+                    price_label = f" · {format_usd(unit_usd)}" if unit_usd is not None and unit_usd > 0 else ""
+                    st.caption(f"× {card['qty']}{price_label}")
                     st.caption(f"Role: {card.get('role') or '—'}")
                     owned_badge(owned_counts, card["name"], needed=card["qty"])
 
@@ -199,8 +222,9 @@ for i, card in enumerate(deck["cards"]):
                         st.image(image_url, use_container_width=True)
                     else:
                         st.caption("Image unavailable (This may be a basic land)")
-                    st.caption(f"X {card['qty']}")
-                    
+                    unit_usd = card_unit_price(card, price_map)
+                    price_label = f" · {format_usd(unit_usd)}" if unit_usd is not None and unit_usd > 0 else ""
+                    st.caption(f"× {card['qty']}{price_label}")
                     st.caption(f"Role: {card.get('role') or '—'}")
                     owned_badge(owned_counts, card["name"], needed=card["qty"])
 
@@ -236,7 +260,9 @@ for i, card in enumerate(deck["cards"]):
                         st.image(image_url, use_container_width=True)
                     else:
                         st.caption("Image unavailable (This may be a basic land)")
-                    st.caption(f"X {card['qty']}")
+                    unit_usd = card_unit_price(card, price_map)
+                    price_label = f" · {format_usd(unit_usd)}" if unit_usd is not None and unit_usd > 0 else ""
+                    st.caption(f"× {card['qty']}{price_label}")
                     st.caption(f"Role: {card.get('role') or '—'}")
                     owned_badge(owned_counts, card["name"], needed=card["qty"])
 

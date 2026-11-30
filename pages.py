@@ -26,12 +26,6 @@ rules = st.Page(
     icon = ":material/menu_book:"
 )
 
-beginner = st.Page(
-    "beginner.py",
-    title = "Beginner's Guide",
-    icon = ":material/school:"
-)
-
 cardCollection = st.Page(
     "collection.py",
     title = "My Collection",

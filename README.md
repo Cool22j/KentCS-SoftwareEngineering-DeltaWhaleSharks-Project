@@ -1,180 +1,199 @@
 <div align="center">
-  <img src="logo.png" alt="Card Shark Logo" width="340" />
-
-  <h3>AI-Powered <i>Magic: The Gathering</i> Deck Builder &amp; Collection Manager</h3>
-
-  <p>
-    <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python" />
-    <img src="https://img.shields.io/badge/Streamlit-App-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit" />
-    <img src="https://img.shields.io/badge/MongoDB-Atlas%20%2F%20Local-47A248?logo=mongodb&logoColor=white" alt="MongoDB" />
-    <img src="https://img.shields.io/badge/LangChain-LCEL%20Pipeline-1C3C3C" alt="LangChain" />
-    <img src="https://img.shields.io/badge/LLM-Kent%20State%20Rocky-002664" alt="Rocky LLM" />
-  </p>
+  <img src="logo.png" alt="Card Shark Logo" width="300" />
 </div>
 
----
-
-**Card Shark** is a full-stack web application built by Team **Delta Whale Sharks** (Kent State University — Software Engineering) that helps *Magic: The Gathering* players search the Scryfall card catalog, track the cards they own, learn the rules of the game, and build format-legal 60-card and 100-card Commander decks through a conversational AI interface powered by **Rocky** and **LangChain**.
-
----
-
-## ✨ Features
-
-| Page | What You Can Do |
-| :--- | :--- |
-| **🏠 Home & Card Search** (`landing.py`, `search.py`) | Browse and search English *Magic: The Gathering* cards with filters for card type, colors, mana value, rarity, and set, complete with high-resolution Scryfall card art. |
-| **🤖 AI Deck Builder** (`app.py`, `recommendation.py`) | Chat with Rocky to generate a complete, format-legal deck from a strategy or vibe, send follow-up messages to refine it, adjust card quantities (`−` / `+` / `✕`), add cards by name, and export `.txt` decklists (MTGO / Arena style). |
-| **🗂️ Deck Inventory & Editor** (`inventory.py`, `edit_deck.py`) | Save decks to your account, organize them with custom tags, view visual card previews, and reopen any deck to add, swap, or remove cards. |
-| **📚 My Collection** (`collection.py`, `owned.py`) | Log the physical cards and printings you own. Live ownership badges (`Owned ×4`, `Own 2 of 4`) automatically appear across Card Search, Deck Builder, and Deck Inventory. |
-| **📖 Rules & Beginner's Guide** (`rules.py`) | Step-by-step guide covering turn structure, card types, the five colors of Magic, evergreen keywords, and deck-building fundamentals for new players. |
-| **👤 Accounts** (`login.py`, `users.py`) | Register and sign in with `bcrypt`-hashed passwords and persistent cookie-backed sessions so your decks and collection stay private to your account. |
+# 🦈 Card Shark — Magic: The Gathering Deck Builder
+**Team Delta Whale Sharks** · Kent State University (Software Engineering)
 
 ---
 
-## 🚀 Getting Started (Run Locally)
+## 📌 Overview
 
-### 1. Prerequisites
-- **Python 3.10+**
-- **MongoDB** (a [MongoDB Atlas](https://www.mongodb.com/atlas) cluster or local MongoDB server)
-- **Kent State Rocky API Key** (`ROCKY_API_KEY`) — *Note: if you are off-campus, connect to the Kent State VPN if required to reach `rocky.cs.kent.edu`.*
+**Card Shark** is a full-stack *Magic: The Gathering* web application for exploring the card catalog, tracking owned cards, learning game rules, and building legal decks through an interactive AI chat interface.
 
-### 2. Install Dependencies
-Clone the repository, create a virtual environment, and install the required packages:
+The system:
+- Searches **35,884+ unique English Scryfall cards** stored in MongoDB
+- Builds, critiques, and iteratively improves format-legal **60-card** and **100-card Commander** decks through a chat interface powered by **Kent State's Rocky LLM** and **LangChain**
+- Estimates live USD deck costs with 1-click **TCGplayer Mass Entry** links
+- Tracks private user accounts, saved decks with tags, and owned card collections
 
+---
+
+## ⚙️ Tech Stack
+
+**Backend & AI**
+- Python 3.10+
+- MongoDB Atlas
+- LangChain (`langchain-core`)
+- Kent State Rocky API (`qwen3.8-27b`)
+- Scryfall Bulk Data API
+- `pymongo`, `bcrypt`, `requests`, `python-dotenv`, `ijson`
+
+**Frontend**
+- Streamlit (multi-page navigation, chat UI, custom dark theme in `.streamlit/config.toml`)
+
+---
+
+## 🎯 Project Objectives
+
+- Browse and filter the full English Scryfall card catalog cleanly without duplicate printings
+- Generate format-legal, popularity-ranked MTG decks from natural-language prompts
+- Ground Rocky's deck critiques in real Scryfall rules text and feed critiques/lessons directly into improved deck rebuilds
+- Provide live deck cost estimates and direct TCGplayer purchasing links
+- Manage personal accounts, saved decks, and owned card collections with live ownership badges
+
+---
+
+## 🏗️ System Architecture
+
+- **Data Source** → Scryfall Oracle Bulk API (`35,884+` English cards imported via `get_card_data.py`)
+- **Database** → MongoDB Atlas (`Magic_Cards`: `Cards`, `decks`, `users`, `owned_cards`, `deck_lessons`)
+- **AI Pipeline** → LangChain `RunnableLambda` + Rocky SSE Streaming (`_plan_searches` → `_execute_searches` → `_select_cards_with_llm` → `_cleanup_and_add_lands`)
+- **Critique & Learning** → Grounded deck evaluation using real Scryfall oracle text, 1-click rebuild from critique, and cross-session lessons stored in `deck_lessons`
+- **Frontend** → Multi-page Streamlit web app
+
+---
+
+## 🚀 Local Setup & Run
+
+### 📋 Requirements
+- Python 3.10+
+- `pip`
+- MongoDB Atlas cluster (or local MongoDB instance)
+- Kent State `ROCKY_API_KEY` *(connect to campus Wi-Fi or the Kent State VPN if off-campus to reach `rocky.cs.kent.edu`)*
+
+### 🔹 1. Clone Repository
+```bash
+git clone https://github.com/Cool22j/KentCS-SoftwareEngineering-DeltaWhaleSharks-Project.git
+cd KentCS-SoftwareEngineering-DeltaWhaleSharks-Project
+```
+
+### 🔹 2. Create Virtual Environment
+
+**🪟 Windows**
+```powershell
+python -m venv .venv
+```
+
+**🍎 Mac / Linux**
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-python3 -m pip install -r requirements.txt
 ```
 
-### 3. Configure Your `.env` File
-Create a `.env` file in the root directory of the project:
+### 🔹 3. Activate Virtual Environment
+
+**🪟 Windows (PowerShell)**
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+**🍎 Mac / Linux**
+```bash
+source .venv/bin/activate
+```
+
+### 🔹 4. Install Dependencies
+```bash
+pip install -r requirements.txt
+```
+
+### 🔹 5. Create `.env` File
+Create a `.env` file in the project root:
 
 ```env
-MONGODB_URI="mongodb+srv://<username>:<password>@<cluster>.mongodb.net/"
-ROCKY_API_KEY="sk_..."
+MONGODB_URI=your_mongodb_connection_string
+ROCKY_API_KEY=your_rocky_api_key
 ```
 
-### 4. Import Cards from Scryfall
-Populate your MongoDB `Magic_Cards.Cards` collection using the Scryfall bulk importer:
+### 🔹 6. Import Cards from Scryfall
+Populate `Magic_Cards.Cards` using the streaming Oracle bulk importer:
 
 ```bash
-# Quick start: import a 5,000-card English sample
-python3 get_card_data.py --limit 5000
-
-# Recommended for full deck-building coverage: import the entire English Scryfall catalog
+# Recommended: import the full ~35,884-card unique English catalog
 python3 get_card_data.py
+
+# Or import a quick 5,000-card sample for fast testing
+python3 get_card_data.py --limit 5000
 ```
 
-### 5. Launch Card Shark
+### 🔹 7. Run the App
 ```bash
 streamlit run main.py
 ```
-Open the local URL shown in your terminal (typically `http://localhost:8501`).
 
----
-
-## 💡 Using the Conversational Deck Builder
-
-1. Open **Deck Builder** in the top navigation bar.
-2. *(Optional)* Enter a **Deck Name**, **Colors** (accepts guild/shard names like `Dimir` or `Grixis`, color words like `blue-black`, or mana symbols like `U B` — leave blank to let Card Shark infer colors automatically), and choose your **Format** (`Standard`, `Modern`, `Commander`, `Pioneer`, `Legacy`, `Vintage`, or `Pauper`).
-3. Type what kind of deck you want in the chat box at the bottom! Examples:
-   - *"A fast mono-red burn deck with cheap damage instants and creatures that trigger when I cast spells"*
-   - *"Creatures that gain life whenever another creature enters and payoffs that drain the opponent when I gain life"*
-   - *"Make a Commander deck built around sacrificing creatures for value and drawing cards"*
-4. **Refine via Chat:** Send follow-up messages in the chat (e.g., *"Add more counterspells and board wipes"*) to adjust the strategy and regenerate the decklist on the right.
-5. **Customize & Save:** Tweak individual copies with `+` / `−`, add specific cards with the inline **Add** bar, click **Save** (when logged in) to store it in your **Deck Inventory**, or click **Export** to download a `.txt` list.
-
----
-
-## 🧠 How the LangChain + Rocky Pipeline Works
-
-```mermaid
-flowchart LR
-    A["User Chat Prompt"] --> B["1. _plan_searches\n(Colors & Sub-Goals)"]
-    B --> C["2. _execute_searches\n(Rocky JSON -> MongoDB)"]
-    C --> D["3. _select_cards_with_llm\n(Rocky Picks Core Cards)"]
-    D --> E["4. _cleanup_and_add_lands\n(Legality, Copies & Mana Base)"]
-    E --> F["Finished 60 / 100-Card Deck"]
+### 🌐 Access App
+Once running, open your browser at:
+```text
+http://localhost:8501
 ```
-
-When you submit a message in `app.py`, `recommendation.py` runs a four-step **LangChain `RunnableLambda`** pipeline backed by `rocky.py` (`ChatPromptTemplate | RunnableLambda | JsonOutputParser` streaming over SSE from `https://rocky.cs.kent.edu/v1/responses`):
-
-1. **Plan Searches (`_plan_searches`):** Infers the deck's color identity (if left blank) using MTG color-pie heuristics and splits the user's prompt into focused sub-search goals.
-2. **Generate & Run MongoDB Queries (`_execute_searches`):** For each sub-goal, Rocky outputs structured JSON:
-   ```json
-   {
-     "query": "Searching for cards that counter spells or bounce permanents",
-     "output": { "oracle_text": { "$regex": "counter target|return target", "$options": "i" } }
-   }
-   ```
-   Python validates the generated filter against an allowlist of safe fields/operators (`validate_filter`), enforces English format legality and color identity (`build_base_filter`), queries MongoDB, and ranks results by Scryfall popularity (`edhrec_rank` & `penny_rank`).
-3. **Select Core Cards (`_select_cards_with_llm`):** Interleaves results from all sub-searches and sends the top popularity-ranked candidates to Rocky, which selects the best-fitting synergy cards, quantities, roles, and strategy explanation.
-4. **Deterministic Cleanup & Mana Base (`_cleanup_and_add_lands`):** Verifies every card against the retrieved pool (including double-faced `//` cards), enforces format copy limits (`4` copies in 60-card formats, `1` copy in Commander), tops up any remaining spell slots from ranked candidates, and calculates Basic Lands proportional to colored mana pips in your spells.
-
----
-
-## 📁 Project Overview
-
-| File | Purpose |
-| :--- | :--- |
-| `main.py` | App entry point, session-cookie restoration, logo, and top navigation bar |
-| `pages.py` | `st.Page` route definitions for multi-page navigation |
-| `landing.py` | Home page with hero branding, card search, and quick links |
-| `app.py` | Conversational AI Deck Builder & interactive side-by-side Deck Panel |
-| `recommendation.py` | 4-step LangChain `RunnableLambda` deck-building pipeline & MongoDB filter validator |
-| `rocky.py` | LangChain client & SSE stream handler for Kent State's Rocky LLM API |
-| `search.py` | Reusable Scryfall card search UI, filters, and detail modals |
-| `inventory.py` | Saved user decks grid with previews, tags, and ownership counts |
-| `edit_deck.py` | Dedicated editor for modifying saved decks, cards, and tags |
-| `collection.py` | Personal card collection tracker by set printing and quantity |
-| `owned.py` | Shared helpers for rendering owned-card badges and deck ownership totals |
-| `rules.py` / `beginner.py` | *Magic: The Gathering* rules reference and new-player guide |
-| `login.py` / `users.py` | User registration, `bcrypt` authentication, and account management |
-| `database.py` | Shared MongoDB connection (`Magic_Cards`) and Scryfall catalog queries |
-| `user_database.py` | Owner-scoped CRUD operations for users, sessions, saved decks, and owned cards |
-| `get_card_data.py` | Streaming Scryfall bulk-data importer and MongoDB index initializer |
 
 ---
 
 ## 🖥️ Deploying & Updating on Cassini
 
-Whenever new changes are merged or pushed to the GitHub `main` branch, update the live Kent State **Cassini** server with the steps below:
-
-### 1. Connect to Cassini via SSH
-Connect in VS Code (*Remote - SSH*) or from your terminal (just like `wasp` / `hornet`):
+### 🔹 1. Connect to Cassini
 ```bash
 ssh card_shark@cassini.cs.kent.edu
 ```
 
-### 2. Pull the Latest Changes
-1. Re-enter the existing `screen` session *(or run `screen -S cardshark` if none is running yet)*:
+### 🔹 2. Update & Pull Latest Changes
+1. Re-enter the existing `screen` session *(or create one with `screen -S cardshark`)*:
    ```bash
    screen -r cardshark
    ```
-2. Stop the currently running Streamlit server with **`Ctrl + C`**.
-3. Pull the latest commits from `main`:
+2. Stop the running app with **`Ctrl + C`**, then pull from `main`:
    ```bash
    cd ~/CardShark/KentCS-SoftwareEngineering-DeltaWhaleSharks-Project
    git pull origin main
    ```
 
-### 3. Restart Card Shark
-1. Activate the virtual environment *(and sync packages if `requirements.txt` changed)*:
-   ```bash
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-2. Launch the Streamlit server on port `8503`:
-   ```bash
-   streamlit run main.py --server.address 0.0.0.0 --server.port 8503
-   ```
-3. **Detach from `screen`** so the app keeps running in the background: press **`Ctrl + A`**, release both keys, then press **`D`**.
+### 🔹 3. Restart Card Shark
+```bash
+source .venv/bin/activate
+streamlit run main.py --server.address 0.0.0.0 --server.port 8503
+```
+Detach from `screen` by pressing **`Ctrl + A`**, releasing both keys, then pressing **`D`**.
+
+- **On campus / VPN:** `http://cassini.cs.kent.edu:8503`
+- **Off-campus SSH tunnel (run on your local machine):** `ssh -N -L 8504:127.0.0.1:8503 card_shark@cassini.cs.kent.edu` → open `http://localhost:8504`
 
 ---
 
-## 🛠️ Troubleshooting
+## 📁 Key Files
 
-- **"No matching cards found in the database":** Make sure you ran `python3 get_card_data.py` first. If you imported a small `--limit` sample, re-run `python3 get_card_data.py` without `--limit` so all colors and formats have full card pools.
-- **`MONGODB_URI is not set` or timeout:** Check that `.env` exists in the project root, your connection string is valid, and your IP address is allowlisted in MongoDB Atlas (*Network Access*).
-- **`ROCKY_API_KEY is not set` or connection error to `rocky.cs.kent.edu`:** Verify `ROCKY_API_KEY` is in `.env` and that you are on the Kent State network or connected to the Kent State VPN.
+- `main.py` / `pages.py` — Entry point, session-cookie restore, and multi-page navigation
+- `app.py` — Conversational Rocky Deck Builder, ground-checked deck critiques, 1-click critique rebuilds, and live Deck Canvas
+- `recommendation.py` / `rocky.py` — 4-step LangChain deck pipeline, MongoDB filter validator, SSE client for Rocky, and `deck_lessons` memory
+- `pricing.py` — Live Scryfall USD pricing calculator and TCGplayer Mass Entry URL generator
+- `landing.py` / `search.py` — Home page and indexed pagination card search (`By Name` & `By Type`)
+- `inventory.py` / `edit_deck.py` — Saved decks dashboard, card grid previews, tags, costs, and deck editor
+- `collection.py` / `owned.py` — Personal card collection tracker and live `Owned ×N` badges
+- `rules.py` — *Magic: The Gathering* rules reference and beginner's guide
+- `login.py` / `users.py` / `user_database.py` — `bcrypt` user authentication and owner-scoped MongoDB CRUD
+- `database.py` / `get_card_data.py` — MongoDB connection helpers and Scryfall Oracle bulk importer
+- `.streamlit/config.toml` — Built-in Streamlit dark slate-navy theme & Google Fonts
+
+---
+
+## ✨ Future Improvements
+
+- Option to build decks strictly from cards already in your **My Collection** inventory (`#42`)
+- Visual mana-curve bar charts and type breakdown inside the Deck Canvas
+- Dedicated Sideboard / Maybeboard support
+- MTG Arena / Moxfield decklist text import
+- Responsive mobile layout polish across wide card grids
+
+---
+
+## 👥 Team
+
+**Delta Whale Sharks** — Kent State University
+
+---
+
+## 📌 Summary
+
+**Card Shark** is a full-stack *Magic: The Gathering* platform that:
+- Searches 35,884+ Scryfall cards cleanly and quickly
+- Builds, critiques, and refines legal decks conversationally with Rocky
+- Tracks costs, TCGplayer links, saved decks, and personal collections in one place

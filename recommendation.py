@@ -1,13 +1,15 @@
 """LangChain pipeline for building MTG decks via JSON MongoDB queries."""
 
+from datetime import datetime
 from itertools import zip_longest
 import json
 import os
 import re
 from dotenv import load_dotenv
 from langchain_core.runnables import RunnableLambda
+import pymongo
 
-from database import get_cards_collection
+from database import get_cards_collection, get_database
 from rocky import ask_rocky_json, get_model
 
 load_dotenv()
@@ -29,6 +31,8 @@ CARD_FIELDS = {
     "legalities": 1,
     "edhrec_rank": 1,
     "penny_rank": 1,
+    "prices": 1,
+    "purchase_uris": 1,
 }
 
 ALLOWED_FIELDS = {
@@ -103,10 +107,11 @@ def validate_filter(mongo_filter, depth=0, in_operator=False):
 
 
 def build_base_filter(deck_format, colors):
-    """Enforce English cards, format legality, and color identity in Python."""
+    """Enforce English cards, playable layouts, format legality, and color identity in Python."""
     legality = {"$in": ["legal", "restricted"]} if deck_format == "vintage" else "legal"
     base = {
         "lang": "en",
+        "layout": {"$nin": ["art_series", "token", "double_faced_token", "emblem", "scheme", "plane", "phenomenon", "vanguard"]},
         f"legalities.{deck_format}": legality,
     }
     if colors is not None:
@@ -126,21 +131,41 @@ def _popularity_rank(card):
 
 
 def run_mongo_query(mongo_filter, base_filter, limit=35):
-    """Run a validated MongoDB filter, deduplicate by name, and prioritize popular meta cards."""
+    """Run a validated MongoDB filter across the full catalog, sorted by popularity."""
     safe_filter = validate_filter(mongo_filter)
     combined = {"$and": [base_filter, safe_filter]} if safe_filter else base_filter
-    cursor = (
-        get_cards_collection()
-        .find(combined, CARD_FIELDS)
-        .limit(limit * 5)
+    collection = get_cards_collection()
+
+    # Query ranked cards first sorted by edhrec_rank ascending across the entire 35k+ catalog
+    ranked_filter = {"$and": [combined, {"edhrec_rank": {"$gt": 0}}]}
+    docs = list(
+        collection
+        .find(ranked_filter, CARD_FIELDS)
+        .sort("edhrec_rank", 1)
+        .limit(limit * 4)
     )
+    if len(docs) < limit:
+        docs.extend(
+            collection
+            .find(combined, CARD_FIELDS)
+            .limit(limit * 3)
+        )
+
     unique = {}
-    for card in cursor:
+    for card in docs:
         name = card.get("name")
         if not name or "Basic" in card.get("type_line", ""):
             continue
-        if name not in unique or _popularity_rank(card) < _popularity_rank(unique[name]):
+        if name not in unique:
             unique[name] = card
+        else:
+            new_rank = _popularity_rank(card)
+            cur_rank = _popularity_rank(unique[name])
+            if new_rank < cur_rank:
+                unique[name] = card
+            elif new_rank == cur_rank:
+                if (card.get("prices") or {}).get("usd") and not (unique[name].get("prices") or {}).get("usd"):
+                    unique[name] = card
     ranked_cards = sorted(unique.values(), key=_popularity_rank)
     return ranked_cards[:limit]
 
@@ -203,11 +228,17 @@ def _plan_searches(state):
             f"synergy and payoff cards for: {state['question']}",
         ]
 
+    searches = searches[:2]
+    feedback = (state.get("feedback") or "").strip()
+    if feedback:
+        # Add a third search aimed squarely at the weaknesses Rocky called out
+        searches.append(f"cards that fix these deck weaknesses: {feedback[:300]}")
+
     return {
         **state,
         "colors": colors,
         "strategy_summary": state["question"],
-        "searches": searches[:2],
+        "searches": searches,
     }
 
 
@@ -267,13 +298,40 @@ def _execute_searches(state):
             if card and card["name"] not in combined_cards:
                 combined_cards[card["name"]] = card
 
+    # When improving an existing deck, interleave its current nonland cards with newly searched cards
+    # so Rocky sees both what worked before and fresh cards that address the critique.
+    previous_names = [
+        c["name"] for c in (state.get("previous_cards") or [])
+        if isinstance(c, dict) and c.get("name") and c.get("role") != "land"
+        and c["name"] not in BASIC_LANDS.values()
+    ][:10]
+    if previous_names:
+        prev_docs = []
+        seen_prev = set()
+        for card in get_cards_collection().find(
+            {"$and": [base_filter, {"name": {"$in": previous_names}}]}, CARD_FIELDS
+        ):
+            name = card.get("name")
+            if name and name not in seen_prev:
+                seen_prev.add(name)
+                prev_docs.append(card)
+        if prev_docs:
+            new_only = [c for name, c in combined_cards.items() if name not in seen_prev]
+            interleaved = {}
+            for group in zip_longest(new_only, prev_docs):
+                for card in group:
+                    if card and card["name"] not in interleaved:
+                        interleaved[card["name"]] = card
+            combined_cards = interleaved
+
     # Fallback: if regex searches returned fewer cards than needed, pull additional popular legal cards in color
     target_nonlands = 62 if state["format"] == "commander" else 9
     if len(combined_cards) < target_nonlands:
         fallback_cursor = (
             get_cards_collection()
-            .find(base_filter, CARD_FIELDS)
-            .limit(300)
+            .find({"$and": [base_filter, {"edhrec_rank": {"$gt": 0}}]}, CARD_FIELDS)
+            .sort("edhrec_rank", 1)
+            .limit(200)
         )
         fallback_pool = []
         for card in fallback_cursor:
@@ -331,7 +389,23 @@ def _select_cards_with_llm(state):
     max_copies = 1 if is_commander else 4
     default_lands = 37 if is_commander else 23
 
-    pool_limit = 22 if is_commander else 16
+    feedback = (state.get("feedback") or "").strip()
+    previous_names = [
+        c["name"] for c in (state.get("previous_cards") or [])
+        if isinstance(c, dict) and c.get("name") and c.get("role") != "land"
+    ]
+    pool_limit = (22 if is_commander else 16) + (8 if feedback else 0)
+
+    feedback_block = ""
+    if feedback:
+        feedback_block = (
+            "You are IMPROVING a previous version of this deck.\n"
+            f"Previous deck's cards: {', '.join(previous_names[:20]) or 'none'}\n"
+            f"Your own critique of the previous version (fix every issue it raises, "
+            f"including mana base / land_count, finishers, and resilience):\n{feedback[:1200]}\n"
+            "Keep the previous cards that are strong, replace the weak ones with better Candidates, "
+            "and set land_count to what the critique recommends (20-26 for 60-card decks).\n\n"
+        )
     candidate_lines = [
         f"- {c['name']} ({c.get('mana_cost', '')}, {c.get('type_line', '').split('—')[0].strip()}): {(c.get('oracle_text') or '').replace(chr(10), ' ')[:55]}"
         for c in state["candidates"][:pool_limit]
@@ -343,12 +417,23 @@ def _select_cards_with_llm(state):
         else f"Pick the 10 best fitting cards from Candidates using qty 3 or {max_copies} for each card."
     )
 
+    lessons = get_recent_lessons(state["format"], state["colors"], limit=3)
+    lessons_block = ""
+    if lessons:
+        lessons_block = (
+            "Past deckbuilding lessons learned from earlier critiques (avoid repeating these mistakes):\n"
+            + "\n".join(f"- {lesson}" for lesson in lessons)
+            + "\n\n"
+        )
+
     prompt = (
         f"Request ({state['format']}): {state['question']}\n"
         "Candidates (ordered by popularity):\n"
         + "\n".join(candidate_lines)
         + "\n\n"
-        f"{commander_rule} "
+        + lessons_block
+        + feedback_block
+        + f"{commander_rule} "
         "Do not count total deck size; Python fills remaining slots and lands automatically.\n"
         "Return ONLY JSON:\n"
         f'{{"query": "1-2 sentence explanation of how the deck works", "output": {{"land_count": {default_lands}, "cards": [{{"name": "Exact Name from Candidates", "qty": {max_copies}, "role": "2-4 word role"}}]}}}}\n'
@@ -361,6 +446,22 @@ def _select_cards_with_llm(state):
         "strategy_explanation": response["query"],
         "requested_land_count": output.get("land_count"),
         "raw_selections": output.get("cards", []),
+    }
+
+
+def _card_rules_fields(card):
+    """Extract mana_cost, type_line, and oracle_text (with DFC face fallback) for downstream display/critique."""
+    faces = card.get("card_faces") if isinstance(card.get("card_faces"), list) else []
+    mana_cost = card.get("mana_cost") or (
+        faces[0].get("mana_cost", "") if faces and isinstance(faces[0], dict) else ""
+    )
+    oracle_text = card.get("oracle_text") or " // ".join(
+        f.get("oracle_text", "") for f in faces if isinstance(f, dict) and f.get("oracle_text")
+    )
+    return {
+        "mana_cost": mana_cost or "",
+        "type_line": card.get("type_line", "") or "",
+        "oracle_text": oracle_text or "",
     }
 
 
@@ -418,8 +519,11 @@ def _cleanup_and_add_lands(state):
             "qty": qty,
             "role": str(item.get("role", "land" if is_land else "spell")),
             "popularity_rank": rank if rank < 999999 else None,
+            **_card_rules_fields(card),
             "image_uris": card.get("image_uris"),
             "card_faces": card.get("card_faces"),
+            "usd_price": (card.get("prices") or {}).get("usd"),
+            "tcgplayer_url": (card.get("purchase_uris") or {}).get("tcgplayer"),
         })
         seen.add(card["name"])
         if not is_land:
@@ -440,8 +544,11 @@ def _cleanup_and_add_lands(state):
             "qty": qty,
             "role": _infer_card_role(card),
             "popularity_rank": rank if rank < 999999 else None,
+            **_card_rules_fields(card),
             "image_uris": card.get("image_uris"),
             "card_faces": card.get("card_faces"),
+            "usd_price": (card.get("prices") or {}).get("usd"),
+            "tcgplayer_url": (card.get("purchase_uris") or {}).get("tcgplayer"),
         })
         seen.add(card["name"])
         current_spells += qty
@@ -474,7 +581,15 @@ def _cleanup_and_add_lands(state):
 
         for land_name, qty in allocated.items():
             if qty > 0:
-                cleaned.append({"name": land_name, "qty": qty, "role": "land"})
+                cleaned.append({
+                    "name": land_name,
+                    "qty": qty,
+                    "role": "land",
+                    "mana_cost": "",
+                    "type_line": "Basic Land",
+                    "oracle_text": "",
+                    "usd_price": "0.00",
+                })
 
     return {
         "strategy": state.get("strategy_explanation") or state.get("strategy_summary") or state["question"],
@@ -487,7 +602,59 @@ def _cleanup_and_add_lands(state):
     }
 
 
-def get_recommendations(question, format="modern", colors=None, progress=None):
+def save_deck_lesson(deck_format, colors, critique_text):
+    """Persist a concise deckbuilding lesson from a Rocky critique so future builds improve."""
+    cleaned = " ".join((critique_text or "").split()).strip()
+    if len(cleaned) < 25:
+        return
+    lower_cleaned = cleaned.lower()
+    if any(
+        bad in lower_cleaned
+        for bad in (
+            "fake card",
+            "not a real card",
+            "does not exist",
+            "doesn't exist",
+            "made-up card",
+            "cannot be used in the game",
+        )
+    ):
+        return
+    try:
+        norm_colors = normalize_colors(colors) if colors else []
+    except ValueError:
+        norm_colors = []
+
+    lesson_text = cleaned[:320].rsplit(" ", 1)[0] + ("…" if len(cleaned) > 320 else "")
+    try:
+        get_database()["deck_lessons"].insert_one({
+            "format": str(deck_format or "modern").lower(),
+            "colors": norm_colors,
+            "lesson": lesson_text,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+        })
+    except (pymongo.errors.PyMongoError, RuntimeError):
+        pass
+
+
+def get_recent_lessons(deck_format, colors=None, limit=3):
+    """Fetch the most recent saved deckbuilding lessons for this format and color identity."""
+    try:
+        query = {"format": str(deck_format or "modern").lower()}
+        if colors:
+            query["colors"] = {"$in": list(colors)}
+        docs = (
+            get_database()["deck_lessons"]
+            .find(query, {"_id": 0, "lesson": 1})
+            .sort("created_at", -1)
+            .limit(limit)
+        )
+        return [d["lesson"] for d in docs if d.get("lesson")]
+    except (pymongo.errors.PyMongoError, RuntimeError):
+        return []
+
+
+def get_recommendations(question, format="modern", colors=None, progress=None, feedback=None, previous_cards=None):
     """Run the LangChain deck-building chain and return a finished deck."""
     if not isinstance(question, str) or len(question.strip()) < 3:
         raise ValueError("Please describe the deck strategy you want to build.")
@@ -516,4 +683,6 @@ def get_recommendations(question, format="modern", colors=None, progress=None):
         "model": model,
         "headers": headers,
         "progress": progress,
+        "feedback": feedback,
+        "previous_cards": previous_cards or [],
     })

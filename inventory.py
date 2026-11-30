@@ -10,6 +10,13 @@ import user_database as udb
 from pages import edit
 from search import get_card_image_url
 from owned import load_owned_counts, owned_badge, owned_qty, deck_owned_summary
+from pricing import (
+    card_unit_price,
+    deck_total_cost,
+    enrich_cards_pricing,
+    format_usd,
+    tcgplayer_deck_url,
+)
 
 PREVIEW_CARDS = 3
 GRID_COLUMNS = 5
@@ -51,7 +58,7 @@ def image_for(card):
     return get_card_image_url(card) or (lookup_image_url(card["name"]) if card.get("name") else None)
 
 
-def show_card_tile(card, owned_counts):
+def show_card_tile(card, owned_counts, price_map=None):
     """One card in the grid: the image, or a placeholder box with the name if there is none."""
     image_url = image_for(card)
     if image_url:
@@ -68,8 +75,13 @@ def show_card_tile(card, owned_counts):
             unsafe_allow_html=True,
         )
     st.markdown(f"**{card['qty']}×** {card.get('name', 'Unknown')}")
-    if card.get("role"):
-        st.caption(str(card["role"]).capitalize())
+    unit_price = card_unit_price(card, price_map)
+    price_label = f"{format_usd(unit_price)} ea." if unit_price is not None else "—"
+    caption_parts = [
+        str(card["role"]).capitalize() if card.get("role") else "",
+        price_label,
+    ]
+    st.caption("  ·  ".join(p for p in caption_parts if p))
     owned_badge(owned_counts, card.get("name"), needed=card["qty"])
 
 
@@ -77,8 +89,20 @@ def show_card_tile(card, owned_counts):
 def show_deck_cards(deck):
     cards = deck["cards"]
     total = sum(card["qty"] for card in cards)
+    price_map = enrich_cards_pricing(cards)
+    total_cost, priced_copies = deck_total_cost(cards, price_map)
+    cost_label = format_usd(total_cost) if (not cards or priced_copies > 0) else "—"
+
     st.subheader(deck["name"])
-    st.caption(f"{deck['format']}  ·  {total} cards  ·  {len(cards)} unique")
+    st.caption(
+        f"{deck['format']}  ·  {total} cards  ·  {len(cards)} unique  ·  Est. Cost: {cost_label}"
+    )
+    if cards:
+        st.link_button(
+            "Buy Deck on TCGplayer",
+            tcgplayer_deck_url(cards),
+            use_container_width=True,
+        )
     owned_counts = load_owned_counts()
 
     view = st.segmented_control(
@@ -90,22 +114,27 @@ def show_deck_cards(deck):
     )
 
     if view == "List":
-        st.table([
-            {
+        rows = []
+        for card in cards:
+            qty = card.get("qty", 1)
+            unit = card_unit_price(card, price_map)
+            line_total = round(unit * qty, 2) if unit is not None else None
+            rows.append({
                 "Name": card["name"],
-                "Quantity": card["qty"],
+                "Quantity": qty,
                 "Owned": owned_qty(owned_counts, card["name"]),
+                "Price": format_usd(unit),
+                "Line Total": format_usd(line_total),
                 "Role": card.get("role", ""),
-            }
-            for card in cards
-        ])
+            })
+        st.table(rows)
         return
 
     for start in range(0, len(cards), GRID_COLUMNS):
         row = st.columns(GRID_COLUMNS)
         for column, card in zip(row, cards[start:start + GRID_COLUMNS]):
             with column:
-                show_card_tile(card, owned_counts)
+                show_card_tile(card, owned_counts, price_map=price_map)
 
 
 try:
@@ -118,15 +147,18 @@ if not decks:
     st.info("No saved decks yet. Build one on the Deck Builder page!")
 
 owned_counts = load_owned_counts()
+all_prices = enrich_cards_pricing([c for d in decks for c in d.get("cards", [])])
 deck_columns = st.columns(3)
 
 for i, deck in enumerate(decks):
     with deck_columns[i % 3]:
         card_count = sum(card["qty"] for card in deck["cards"])
+        deck_cost, priced_copies = deck_total_cost(deck["cards"], price_map=all_prices)
+        cost_display = format_usd(deck_cost) if (not deck["cards"] or priced_copies > 0) else "—"
 
         with st.container(border=True):
             st.header(deck["name"])
-            st.write(f"{deck['format']}  ·  {card_count} cards")
+            st.write(f"{deck['format']}  ·  {card_count} cards  ·  **Est. Cost:** {cost_display}")
             if owned_counts:
                 owned_copies, _ = deck_owned_summary(owned_counts, deck["cards"])
                 st.caption(f"You own {owned_copies} of {card_count} cards")
@@ -171,6 +203,11 @@ for i, deck in enumerate(decks):
             if deck["cards"]:
                 if st.button("See all cards", key=f"cards_{deck['_id']}", width="stretch"):
                     show_deck_cards(deck)
+                st.link_button(
+                    "Buy on TCGplayer",
+                    tcgplayer_deck_url(deck["cards"]),
+                    use_container_width=True,
+                )
             else:
                 st.caption("This deck has no cards yet.")
 
