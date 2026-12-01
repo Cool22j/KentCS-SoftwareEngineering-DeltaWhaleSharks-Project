@@ -29,6 +29,7 @@ CARD_FIELDS = {
     "legalities": 1,
     "edhrec_rank": 1,
     "penny_rank": 1,
+    "produced_mana": 1,
 }
 
 ALLOWED_FIELDS = {
@@ -115,6 +116,127 @@ def build_base_filter(deck_format, colors):
             base["colors"] = {"$in": colors}
     return base
 
+def get_legal_lands(deck_format, colors):
+    """Retrieve unique legal lands that can help fix the deck's mana."""
+
+    legality = (
+        {"$in": ["legal", "restricted"]}
+        if deck_format == "vintage"
+        else "legal"
+    )
+
+    query = {
+        "lang": "en",
+        "type_line": {"$regex": r"\bLand\b"},
+        f"legalities.{deck_format}": legality,
+    }
+
+    collection = get_cards_collection()
+    cursor = collection.find(query, CARD_FIELDS).limit(1000)
+
+    unique_lands = {}
+
+    for land in cursor:
+        if "Basic" in land.get("type_line", ""):
+            continue
+
+        identity = set(land.get("color_identity", []))
+
+        if not identity.issubset(set(colors)):
+            continue
+
+        produced = set(land.get("produced_mana", []))
+
+        if not produced.intersection(set(colors)):
+            continue
+
+        # Only keep one database entry per card name.
+        name = land.get("name")
+
+        if name and name not in unique_lands:
+            unique_lands[name] = land
+
+    return list(unique_lands.values())
+
+def select_mana_base(lands, colors, pip_weights, lands_needed, deck_format):
+    """Select a balanced combination of nonbasic and basic lands"""
+
+    if not colors:
+        return [{"name": "Wastes", "qty": lands_needed, "role": "land"}]
+
+    color_count = len(colors)
+
+    nonbasic_percentages = {
+        2:0.45,
+        3:0.55,
+        4:0.65,
+        5:0.75
+    }
+
+    nonbasic_target = round(lands_needed * nonbasic_percentages.get(color_count, 0.45))
+
+    #rate lands based on how well they cover the decks most needed colors
+    def land_score(land):
+        produced = set(land.get("produced_mana", []))
+        score = sum(pip_weights.get(color, 0) for color in produced)
+
+        oracle = (land.get("oracle_text") or "").lower()
+
+        #prefer lands that don't auto enter tapped.
+        if "enters the battlefield tapped" in oracle:
+            score *= 0.65
+
+        return score
+
+    ranked_lands = sorted(lands, key=land_score, reverse=True)
+
+    selected = []
+    remaining = nonbasic_target
+    max_copies = 1 if deck_format == "commander" else 4
+
+    seen_lands = set()
+
+    for land in ranked_lands:
+        if remaining <= 0:
+            break
+
+        name = land["name"]
+
+        #dont select the same card twice as seperate entries
+        if name in seen_lands:
+            continue
+
+        seen_lands.add(name)
+
+        qty = min(max_copies, remaining)
+
+        selected.append({
+            "name": name,
+            "qty": qty,
+            "role": "Mana fixing"
+        })
+
+        remaining -= qty
+
+    #fill remaining slots with basic lands
+    basic_weights = {BASIC_LANDS[color]: pip_weights.get(color, 1) for color in colors}
+
+    total_weight = sum(basic_weights.values()) or len(basic_weights)
+
+    basic_slots = lands_needed - sum(land["qty"] for land in selected)
+
+    allocated = 0
+
+    for i, (name, weight) in enumerate(basic_weights.items()):
+        if i == len(basic_weights) - 1:
+            qty = basic_slots - allocated
+        else:
+            qty = round(basic_slots * weight / total_weight)
+            allocated += qty
+        if qty > 0:
+            selected.append({"name": name, "qty": qty, "role": "Basic Land"})
+
+    return selected
 
 def _popularity_rank(card):
     """Return a combined popularity rank using edhrec_rank and penny_rank (lower = more popular)."""
@@ -446,35 +568,33 @@ def _cleanup_and_add_lands(state):
         seen.add(card["name"])
         current_spells += qty
 
-    # Allocate Basic Lands proportional to the colored mana symbols in the chosen cards
+    #calulate colored mana requirements from selected spells
     colors = state["colors"]
-    land_names = [BASIC_LANDS[c] for c in colors if c in BASIC_LANDS] or ["Wastes"]
+    pip_weights = {color: 1 for color in colors}
+
+    for entry in cleaned:
+        card_doc = by_name.get(entry["name"].lower(), {})
+        mana_cost = card_doc.get("mana_cost", "")
+
+        for color in colors:
+            pip_weights[color] += mana_cost.count(color) * entry["qty"]
+
+    #calculate remaining lang slots
     lands_needed = max(0, deck_size - sum(c["qty"] for c in cleaned))
 
-    if lands_needed > 0:
-        pip_weights = {BASIC_LANDS[c]: 1 for c in colors if c in BASIC_LANDS}
-        for entry in cleaned:
-            card_doc = by_name.get(entry["name"].lower(), {})
-            mana_cost = card_doc.get("mana_cost", "")
-            for c in colors:
-                if c in BASIC_LANDS:
-                    pip_weights[BASIC_LANDS[c]] += mana_cost.count(c) * entry["qty"]
+    if len(colors) > 1:
+        #retrieve and select a multicolor mana base.
+        available_lands = get_legal_lands(state["format"], colors)
 
-        total_weight = sum(pip_weights.values()) or len(land_names)
-        allocated = {}
-        remaining = lands_needed
-        for i, land_name in enumerate(land_names):
-            if i == len(land_names) - 1:
-                allocated[land_name] = remaining
-            else:
-                share = round(lands_needed * (pip_weights.get(land_name, 1) / total_weight))
-                share = max(1, min(remaining - (len(land_names) - 1 - i), share))
-                allocated[land_name] = share
-                remaining -= share
+        mana_base = select_mana_base(available_lands, colors, pip_weights, lands_needed, state["format"])
+        cleaned.extend(mana_base)
 
-        for land_name, qty in allocated.items():
-            if qty > 0:
-                cleaned.append({"name": land_name, "qty": qty, "role": "land"})
+    else:
+        #preserve basic land allocation for mono color decks
+        land_name = BASIC_LANDS.get(colors[0], "Wastes") if colors else "Wastes"
+        cleaned.append({"name": land_name, "qty": lands_needed, "role": "Basic Land"})
+
+
 
     return {
         "strategy": state.get("strategy_explanation") or state.get("strategy_summary") or state["question"],
