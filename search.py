@@ -8,145 +8,290 @@ CARDS_PER_ROW = 7
 ROWS_PER_PAGE = 3
 CARDS_PER_PAGE = CARDS_PER_ROW * ROWS_PER_PAGE  # 21 cards per page
 
-_CARD_TILE_HTML = '<div class="card-root"></div>'
+if st.context.theme.type == "light":
+    _CARD_TILE_HTML = '<div class="card-root"></div>'
 
-_CARD_TILE_CSS = """
-.card-root {
-    padding: 4px;
-    box-sizing: border-box;
-    width: 100%;
-}
-
-.card-btn {
-    display: block;
-    width: 100%;
-    padding: 0;
-    margin: 0;
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    border-radius: 10px;
-    background: rgba(15, 23, 42, 0.14);
-    cursor: pointer;
-    overflow: hidden;
-    aspect-ratio: 488 / 680;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
-    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-}
-
-.card-btn:hover,
-.card-btn:focus-visible {
-    transform: translateY(-4px) scale(1.02);
-    border-color: var(--card-highlight-border, #a78bfa);
-    box-shadow: var(--card-highlight-shadow, 0 10px 22px rgba(124, 58, 237, 0.45));
-    outline: none;
-}
-
-.card-btn:active {
-    transform: translateY(-1px) scale(0.99);
-}
-
-.card-btn img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: 9px;
-}
-
-.card-fallback {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 10px;
-    box-sizing: border-box;
-    text-align: center;
-    color: var(--st-text-color, #e2e8f0);
-    background: rgba(100, 116, 139, 0.14);
-}
-
-.card-fallback-name {
-    font-family: var(--st-font, sans-serif);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.25;
-    word-break: break-word;
-}
-
-.card-fallback-note {
-    font-family: var(--st-font, sans-serif);
-    font-size: 11px;
-    opacity: 0.7;
-}
-"""
-
-_CARD_TILE_JS = """
-export default function(component) {
-    const { data, setTriggerValue, parentElement } = component;
-    const root = parentElement.querySelector('.card-root');
-    if (!root) return;
-
-    root.innerHTML = '';
-
-    const cardData = data || {};
-    const cardName = cardData.name || 'Unknown Card';
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'card-btn';
-    btn.title = cardName;
-    btn.setAttribute('aria-label', `Inspect ${cardName}`);
-    if (cardData.highlight_border) {
-        btn.style.setProperty('--card-highlight-border', cardData.highlight_border);
-    }
-    if (cardData.highlight_shadow) {
-        btn.style.setProperty('--card-highlight-shadow', cardData.highlight_shadow);
+    _CARD_TILE_CSS = """
+    .card-root {
+        padding: 4px;
+        box-sizing: border-box;
+        width: 100%;
     }
 
-    const createFallback = () => {
-        const fallback = document.createElement('div');
-        fallback.className = 'card-fallback';
-
-        const title = document.createElement('div');
-        title.className = 'card-fallback-name';
-        title.textContent = cardName;
-
-        const note = document.createElement('div');
-        note.className = 'card-fallback-note';
-        note.textContent = 'No Image Available';
-
-        fallback.appendChild(title);
-        fallback.appendChild(note);
-        return fallback;
-    };
-
-    if (cardData.image_url) {
-        const img = document.createElement('img');
-        img.src = cardData.image_url;
-        img.alt = cardName;
-        img.loading = 'lazy';
-        img.onerror = () => {
-            btn.innerHTML = '';
-            btn.appendChild(createFallback());
-        };
-        btn.appendChild(img);
-    } else {
-        btn.appendChild(createFallback());
+    .card-btn {
+        display: block;
+        width: 100%;
+        padding: 0;
+        margin: 0;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.14);
+        cursor: pointer;
+        overflow: hidden;
+        aspect-ratio: 488 / 680;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+        transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
     }
 
-    btn.onclick = () => {
-        setTriggerValue('clicked', cardData.card_idx);
-    };
+    .card-btn:hover,
+    .card-btn:focus-visible {
+        transform: translateY(-6px) scale(1.05);
+        border-color: var(--card-highlight-border, #a78bfa);
+        box-shadow:
+        0 0 10px -1px var(--card-highlight-border, #a78bfa),
+        0 0 24px 3px var(--card-highlight-border, #a78bfa),
+        0 0 46px 7px var(--card-highlight-border, #a78bfa);
+        outline: none;
+    }
 
-    root.appendChild(btn);
+    .card-btn:active {
+        transform: translateY(-1px) scale(0.99);
+    }
 
-    return () => {
+    .card-btn img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 9px;
+    }
+
+    .card-fallback {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 10px;
+        box-sizing: border-box;
+        text-align: center;
+        color: var(--st-text-color, #e2e8f0);
+        background: rgba(100, 116, 139, 0.14);
+    }
+
+    .card-fallback-name {
+        font-family: var(--st-font, sans-serif);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.25;
+        word-break: break-word;
+    }
+
+    .card-fallback-note {
+        font-family: var(--st-font, sans-serif);
+        font-size: 11px;
+        opacity: 0.7;
+    }
+    """
+
+    _CARD_TILE_JS = """
+    export default function(component) {
+        const { data, setTriggerValue, parentElement } = component;
+        const root = parentElement.querySelector('.card-root');
+        if (!root) return;
+
         root.innerHTML = '';
-    };
-}
-"""
+
+        const cardData = data || {};
+        const cardName = cardData.name || 'Unknown Card';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'card-btn';
+        btn.title = cardName;
+        btn.setAttribute('aria-label', `Inspect ${cardName}`);
+        if (cardData.highlight_border) {
+            btn.style.setProperty('--card-highlight-border', cardData.highlight_border);
+        }
+        if (cardData.highlight_shadow) {
+            btn.style.setProperty('--card-highlight-shadow', cardData.highlight_shadow);
+        }
+
+        const createFallback = () => {
+            const fallback = document.createElement('div');
+            fallback.className = 'card-fallback';
+
+            const title = document.createElement('div');
+            title.className = 'card-fallback-name';
+            title.textContent = cardName;
+
+            const note = document.createElement('div');
+            note.className = 'card-fallback-note';
+            note.textContent = 'No Image Available';
+
+            fallback.appendChild(title);
+            fallback.appendChild(note);
+            return fallback;
+        };
+
+        if (cardData.image_url) {
+            const img = document.createElement('img');
+            img.src = cardData.image_url;
+            img.alt = cardName;
+            img.loading = 'lazy';
+            img.onerror = () => {
+                btn.innerHTML = '';
+                btn.appendChild(createFallback());
+            };
+            btn.appendChild(img);
+        } else {
+            btn.appendChild(createFallback());
+        }
+
+        btn.onclick = () => {
+            setTriggerValue('clicked', cardData.card_idx);
+        };
+
+        root.appendChild(btn);
+
+        return () => {
+            root.innerHTML = '';
+        };
+    }
+    """
+
+if st.context.theme.type == "dark":
+    _CARD_TILE_HTML = '<div class="card-root"></div>'
+
+    _CARD_TILE_CSS = """
+    .card-root {
+        padding: 4px;
+        box-sizing: border-box;
+        width: 100%;
+    }
+
+    .card-btn {
+        display: block;
+        width: 100%;
+        padding: 0;
+        margin: 0;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.14);
+        cursor: pointer;
+        overflow: hidden;
+        aspect-ratio: 488 / 680;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+        transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+
+    .card-btn:hover,
+    .card-btn:focus-visible {
+        transform: translateY(-4px) scale(1.02);
+        border-color: var(--card-highlight-border, #a78bfa);
+        box-shadow: var(--card-highlight-shadow, 0 10px 22px rgba(124, 58, 237, 0.45));
+        outline: none;
+    }
+
+    .card-btn:active {
+        transform: translateY(-1px) scale(0.99);
+    }
+
+    .card-btn img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 9px;
+    }
+
+    .card-fallback {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 10px;
+        box-sizing: border-box;
+        text-align: center;
+        color: var(--st-text-color, #e2e8f0);
+        background: rgba(100, 116, 139, 0.14);
+    }
+
+    .card-fallback-name {
+        font-family: var(--st-font, sans-serif);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.25;
+        word-break: break-word;
+    }
+
+    .card-fallback-note {
+        font-family: var(--st-font, sans-serif);
+        font-size: 11px;
+        opacity: 0.7;
+    }
+    """
+
+    _CARD_TILE_JS = """
+    export default function(component) {
+        const { data, setTriggerValue, parentElement } = component;
+        const root = parentElement.querySelector('.card-root');
+        if (!root) return;
+
+        root.innerHTML = '';
+
+        const cardData = data || {};
+        const cardName = cardData.name || 'Unknown Card';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'card-btn';
+        btn.title = cardName;
+        btn.setAttribute('aria-label', `Inspect ${cardName}`);
+        if (cardData.highlight_border) {
+            btn.style.setProperty('--card-highlight-border', cardData.highlight_border);
+        }
+        if (cardData.highlight_shadow) {
+            btn.style.setProperty('--card-highlight-shadow', cardData.highlight_shadow);
+        }
+
+        const createFallback = () => {
+            const fallback = document.createElement('div');
+            fallback.className = 'card-fallback';
+
+            const title = document.createElement('div');
+            title.className = 'card-fallback-name';
+            title.textContent = cardName;
+
+            const note = document.createElement('div');
+            note.className = 'card-fallback-note';
+            note.textContent = 'No Image Available';
+
+            fallback.appendChild(title);
+            fallback.appendChild(note);
+            return fallback;
+        };
+
+        if (cardData.image_url) {
+            const img = document.createElement('img');
+            img.src = cardData.image_url;
+            img.alt = cardName;
+            img.loading = 'lazy';
+            img.onerror = () => {
+                btn.innerHTML = '';
+                btn.appendChild(createFallback());
+            };
+            btn.appendChild(img);
+        } else {
+            btn.appendChild(createFallback());
+        }
+
+        btn.onclick = () => {
+            setTriggerValue('clicked', cardData.card_idx);
+        };
+
+        root.appendChild(btn);
+
+        return () => {
+            root.innerHTML = '';
+        };
+    }
+    """
 
 _clickable_card = st.components.v2.component(
     "card_shark_clickable_card",
@@ -194,47 +339,87 @@ def _has_two_image_faces(card):
         and isinstance(faces[1].get("image_uris"), dict)
     )
 
+if st.context.theme.type == "dark":
+    _ELEMENTAL_COLORS = {
+        "W": {
+            "border": "#fef3c7",
+            "glow": "rgba(253, 230, 138, 0.65)",
+            "accent": "#eab308",
+        },
+        "U": {
+            "border": "#38bdf8",
+            "glow": "rgba(56, 189, 248, 0.58)",
+            "accent": "#38bdf8",
+        },
+        "B": {
+            "border": "#a855f7",
+            "glow": "rgba(168, 85, 247, 0.58)",
+            "accent": "#a855f7",
+        },
+        "R": {
+            "border": "#ef4444",
+            "glow": "rgba(239, 68, 68, 0.58)",
+            "accent": "#ef4444",
+        },
+        "G": {
+            "border": "#22c55e",
+            "glow": "rgba(34, 197, 94, 0.58)",
+            "accent": "#22c55e",
+        },
+    }
 
-_ELEMENTAL_COLORS = {
-    "W": {
-        "border": "#fef3c7",
-        "glow": "rgba(253, 230, 138, 0.65)",
+    _GOLD_STYLE = {
+        "border": "#eab308",
+        "glow": "rgba(234, 179, 8, 0.56)",
         "accent": "#eab308",
-    },
-    "U": {
-        "border": "#38bdf8",
-        "glow": "rgba(56, 189, 248, 0.58)",
-        "accent": "#38bdf8",
-    },
-    "B": {
-        "border": "#a855f7",
-        "glow": "rgba(168, 85, 247, 0.58)",
-        "accent": "#a855f7",
-    },
-    "R": {
-        "border": "#ef4444",
-        "glow": "rgba(239, 68, 68, 0.58)",
-        "accent": "#ef4444",
-    },
-    "G": {
-        "border": "#22c55e",
-        "glow": "rgba(34, 197, 94, 0.58)",
-        "accent": "#22c55e",
-    },
-}
+    }
 
-_GOLD_STYLE = {
-    "border": "#eab308",
-    "glow": "rgba(234, 179, 8, 0.56)",
-    "accent": "#eab308",
-}
+    _COLORLESS_STYLE = {
+        "border": "#cbd5e1",
+        "glow": "rgba(203, 213, 225, 0.48)",
+        "accent": "#94a3b8",
+    }
 
-_COLORLESS_STYLE = {
-    "border": "#cbd5e1",
-    "glow": "rgba(203, 213, 225, 0.48)",
-    "accent": "#94a3b8",
-}
+if st.context.theme.type == "light":
+    _ELEMENTAL_COLORS = {
+        "W": {
+            "border": "#fde047",
+            "glow": "rgba(253, 224, 71, 0.85)",
+            "accent": "#eab308",
+        },
+        "U": {
+            "border": "#0ea5e9",
+            "glow": "rgba(14, 165, 233, 0.85)",
+            "accent": "#0ea5e9",
+        },
+        "B": {
+            "border": "#9333ea",
+            "glow": "rgba(147, 51, 234, 0.85)",
+            "accent": "#9333ea",
+        },
+        "R": {
+            "border": "#ff0000",
+            "glow": "rgba(255, 0, 0, 0.9)",
+            "accent": "#ff0000",
+        },
+        "G": {
+            "border": "#16a34a",
+            "glow": "rgba(22, 163, 74, 0.85)",
+            "accent": "#16a34a",
+        },
+    }
 
+    _GOLD_STYLE = {
+        "border": "#eab308",
+        "glow": "rgba(234, 179, 8, 0.56)",
+        "accent": "#eab308",
+    }
+
+    _COLORLESS_STYLE = {
+        "border": "#cbd5e1",
+        "glow": "rgba(203, 213, 225, 0.48)",
+        "accent": "#94a3b8",
+    }
 
 def get_card_colors(card, face_idx=None):
     """Determine MTG elemental color codes (W, U, B, R, G) for a card or active face."""
@@ -637,42 +822,42 @@ def search(isEditing=False, deck=None):
 
                 start_idx = (current_page - 1) * CARDS_PER_PAGE
                 end_idx = min(start_idx + len(page_cards), total_cards)
+                if st.context.theme.type == "dark":
+                    # Header info and pagination
+                    if total_pages > 1:
+                        top_col1, top_col2, top_col3, top_col4 = st.columns([3, 1.2, 2, 1.2])
 
-                # Header info and pagination
-                if total_pages > 1:
-                    top_col1, top_col2, top_col3, top_col4 = st.columns([3, 1.2, 2, 1.2])
+                        with top_col1:
+                            st.markdown(
+                                f"<div style='line-height: 2.4; font-size: 15px; font-weight: 600;'>"
+                                f"Search Results <span style='color: #94a3b8; font-weight: 400; font-size: 13px;'>"
+                                f"({total_cards} cards found &bull; showing {start_idx + 1}–{end_idx} &bull; Click any card for details)</span></div>",
+                                unsafe_allow_html=True,
+                            )
 
-                    with top_col1:
+                        with top_col2:
+                            if st.button("◀ Prev", disabled=(current_page <= 1), key=f"{prefix}prev_top", use_container_width=True):
+                                st.session_state[page_state_key] = current_page - 1
+                                st.rerun()
+
+                        with top_col3:
+                            st.markdown(
+                                f"<div style='text-align: center; line-height: 2.4; font-weight: 600; font-size: 13px;'>"
+                                f"Page {current_page} of {total_pages}</div>",
+                                unsafe_allow_html=True,
+                            )
+
+                        with top_col4:
+                            if st.button("Next ▶", disabled=(current_page >= total_pages), key=f"{prefix}next_top", use_container_width=True):
+                                st.session_state[page_state_key] = current_page + 1
+                                st.rerun()
+                    else:
                         st.markdown(
                             f"<div style='line-height: 2.4; font-size: 15px; font-weight: 600;'>"
                             f"Search Results <span style='color: #94a3b8; font-weight: 400; font-size: 13px;'>"
-                            f"({total_cards} cards found &bull; showing {start_idx + 1}–{end_idx} &bull; Click any card for details)</span></div>",
+                            f"({total_cards} cards found &bull; Click any card for details)</span></div>",
                             unsafe_allow_html=True,
                         )
-
-                    with top_col2:
-                        if st.button("◀ Prev", disabled=(current_page <= 1), key=f"{prefix}prev_top", use_container_width=True):
-                            st.session_state[page_state_key] = current_page - 1
-                            st.rerun()
-
-                    with top_col3:
-                        st.markdown(
-                            f"<div style='text-align: center; line-height: 2.4; font-weight: 600; font-size: 13px;'>"
-                            f"Page {current_page} of {total_pages}</div>",
-                            unsafe_allow_html=True,
-                        )
-
-                    with top_col4:
-                        if st.button("Next ▶", disabled=(current_page >= total_pages), key=f"{prefix}next_top", use_container_width=True):
-                            st.session_state[page_state_key] = current_page + 1
-                            st.rerun()
-                else:
-                    st.markdown(
-                        f"<div style='line-height: 2.4; font-size: 15px; font-weight: 600;'>"
-                        f"Search Results <span style='color: #94a3b8; font-weight: 400; font-size: 13px;'>"
-                        f"({total_cards} cards found &bull; Click any card for details)</span></div>",
-                        unsafe_allow_html=True,
-                    )
 
                 clicked_card = None
 
@@ -745,14 +930,25 @@ def search(isEditing=False, deck=None):
                             st.session_state[page_state_key] = current_page - 1
                             st.rerun()
 
-                    with bot_col3:
-                        st.markdown(
-                            f"<div style='text-align: center; line-height: 2.4; font-size: 14px; font-weight: 600;'>"
-                            f"Page {current_page} of {total_pages} &nbsp;&bull;&nbsp; "
-                            f"<span style='color: #94a3b8; font-weight: 400; font-size: 12px;'>Showing {start_idx + 1}–{end_idx} of {total_cards}</span>"
-                            f"</div>",
-                            unsafe_allow_html=True,
-                        )
+                    if st.context.theme.type == "dark":
+                        with bot_col3:
+                            st.markdown(
+                                f"<div style='text-align: center; line-height: 2.4; font-size: 14px; font-weight: 600;'>"
+                                f"Page {current_page} of {total_pages} &nbsp;&bull;&nbsp; "
+                                f"<span style='color: #94a3b8; font-weight: 400; font-size: 12px;'>Showing {start_idx + 1}–{end_idx} of {total_cards}</span>"
+                                f"</div>",
+                                unsafe_allow_html=True,
+                            )
+
+                    if st.context.theme.type == "light":
+                        with bot_col3:
+                            st.markdown(
+                                f"<div style='text-align: center; line-height: 2.4; font-size: 14px; font-weight: 600;'>"
+                                f"Page {current_page} of {total_pages} &nbsp;&bull;&nbsp; "
+                                f"<span style='color: #431407; font-weight: 400; font-size: 12px;'>Showing {start_idx + 1}–{end_idx} of {total_cards}</span>"
+                                f"</div>",
+                                unsafe_allow_html=True,
+                            )
 
                     with bot_col4:
                         if st.button("Next ▶", disabled=(current_page >= total_pages), key=f"{prefix}next_bot", use_container_width=True):
