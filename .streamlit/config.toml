@@ -1,5 +1,21 @@
 [theme]
-base = "dark"
+
+
+[theme.light]
+primaryColor = "#7C2D12"
+backgroundColor = "#FFF7ED"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1C1007"
+linkColor = "#7C2D12"
+borderColor = "#FFEDD5"
+codeBackgroundColor = "#FFF7ED"
+showWidgetBorder = true
+baseRadius = "0.65rem"
+buttonRadius = "0.55rem"
+font = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap, sans-serif"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap, sans-serif"
+
+[theme.dark]
 primaryColor = "#38BDF8"
 backgroundColor = "#0B1120"
 secondaryBackgroundColor = "#141D33"
@@ -12,3 +28,8 @@ baseRadius = "0.65rem"
 buttonRadius = "0.55rem"
 font = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap, sans-serif"
 headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap, sans-serif"
+
+
+
+[client]
+toolbarMode = "auto"

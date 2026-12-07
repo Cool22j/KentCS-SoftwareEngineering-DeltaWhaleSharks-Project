@@ -28,11 +28,26 @@ st.markdown(
 
 user_id = st.session_state.get("user_id")
 
-if not user_id:
-    st.info("Log in to see your saved decks.")
-    st.page_link("login.py", label="Log In / Register", icon=":material/person:")
-    st.stop()
+if st.context.theme.type == "dark":
+    if not user_id:
+        st.info("Log in to see your saved decks.")
+        st.page_link("login.py", label="Log In / Register", icon=":material/person:")
+        st.stop()
 
+if st.context.theme.type == "light":
+    if not user_id:
+        _, prompt_col, _ = st.columns([1, 1.4, 1])
+        with prompt_col, st.container(border=True, key="signin_prompt_card"):
+            st.markdown(
+                "<h3 style='margin: 0 0 6px 0; text-align: center;'>Sign in to view your decks</h3>"
+                "<p style='color: #431407; text-align: center; margin: 0 0 18px 0;'>"
+                "Log in or create an account to save, organize, and edit your MTG decklists."
+                "</p>",
+                unsafe_allow_html=True,
+            )
+            if st.button("Log In / Register", type="primary", use_container_width=True, key="inventory_signin_btn"):
+                st.switch_page("login.py")
+        st.stop()
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def lookup_image_url(name):

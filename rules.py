@@ -2,17 +2,30 @@ import streamlit as st
 
 st.set_page_config(page_title="Card Shark - MTG Rules", page_icon=":material/menu_book:", layout="wide")
 
-st.markdown(
-    """
-    <div style="background-color: #1e1e2e; padding: 24px; border-radius: 12px; margin-bottom: 24px;">
-        <h1 style="color: #ffffff; margin: 0;">Magic: The Gathering Basic Rules Guide</h1>
-        <p style="color: #cbd5e1; font-size: 16px; margin-top: 6px; margin-bottom: 0;">
-            A quick reference for turn phases, combat steps, format deck-construction limits, and common keywords.
-        </p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+if st.context.theme.type == "dark":
+    st.markdown(
+        """
+        <div style="background-color: #1e1e2e; padding: 24px; border-radius: 12px; margin-bottom: 24px;">
+            <h1 style="color: #ffffff; margin: 0;">Magic: The Gathering Basic Rules Guide</h1>
+            <p style="color: #cbd5e1; font-size: 16px; margin-top: 6px; margin-bottom: 0;">
+                A quick reference for turn phases, combat steps, format deck-construction limits, and common keywords.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+if st.context.theme.type == "dark":
+    st.markdown(
+        """
+        <div style="background-color: #1e1e2e; padding: 24px; border-radius: 12px; margin-bottom: 24px;">
+            <h1 style="color: #ffffff; margin: 0;">Magic: The Gathering Basic Rules Guide</h1>
+            <p style="color: #cbd5e1; font-size: 16px; margin-top: 6px; margin-bottom: 0;">
+                A quick reference for turn phases, combat steps, format deck-construction limits, and common keywords.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 tab_turn, tab_combat, tab_formats, tab_stack = st.tabs([
     "1. Turn Phases",
