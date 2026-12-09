@@ -124,34 +124,128 @@ def search_cards(name="", limit=20, card_type="", unique_names=False):
     return ranked[:limit]
 
 
-def search_cards_page(name="", card_type="", page=1, page_size=21):
-    """Return (cards, total_count) for one page across the full catalog using the (lang, name) index."""
-    page = max(1, int(page))
-    page_size = max(1, min(int(page_size), 100))
+VALID_COLORS = frozenset({"W", "U", "B", "R", "G", "C"})
+VALID_RARITIES = frozenset({"common", "uncommon", "rare", "mythic"})
+VALID_LEGALITIES = frozenset({"standard", "pioneer", "modern", "commander", "legacy", "vintage", "pauper"})
+MAX_IN_MEMORY_SORT_SCAN = 40000
 
-    match_query = {"lang": "en"}
+
+def _parse_usd_sort_value(card):
+    """Parse prices.usd as a finite float for sorting, or return None."""
+    prices = card.get("prices")
+    if not isinstance(prices, dict):
+        return None
+    usd = prices.get("usd")
+    if usd is None or isinstance(usd, bool):
+        return None
+    try:
+        value = float(str(usd).strip().lstrip("$"))
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def build_card_search_query(
+    name="",
+    card_type="",
+    oracle_text="",
+    colors=None,
+    color_mode="any",
+    legality="",
+    rarities=None,
+    cmc_min=None,
+    cmc_max=None,
+):
+    """Build a MongoDB filter document for English catalog search."""
+    and_clauses = [{"lang": "en"}]
+
     needle = (name or "").strip()
-    type_needle = (card_type or "").strip()
     if needle:
-        match_query["name"] = {"$regex": re.escape(needle), "$options": "i"}
-    if type_needle:
-        match_query["type_line"] = {"$regex": re.escape(type_needle), "$options": "i"}
+        and_clauses.append({"name": {"$regex": re.escape(needle), "$options": "i"}})
 
-    collection = get_cards_collection()
-    total = collection.count_documents(match_query)
-    if total == 0:
-        return [], 0
+    type_needle = (card_type or "").strip()
+    if type_needle and type_needle.lower() not in {"all", "all types"}:
+        and_clauses.append({"type_line": {"$regex": re.escape(type_needle), "$options": "i"}})
 
-    skip = (page - 1) * page_size
-    # Sort on (lang, name) to use the compound index directly without in-memory sorting (Atlas M0 32MB limit)
-    cursor = (
-        collection
-        .find(match_query)
-        .sort([("lang", 1), ("name", 1)])
-        .skip(skip)
-        .limit(page_size + 10)
-    )
+    oracle_needle = (oracle_text or "").strip()
+    if oracle_needle:
+        escaped_oracle = re.escape(oracle_needle)
+        and_clauses.append({
+            "$or": [
+                {"oracle_text": {"$regex": escaped_oracle, "$options": "i"}},
+                {"card_faces.oracle_text": {"$regex": escaped_oracle, "$options": "i"}},
+            ]
+        })
 
+    if colors:
+        norm_colors = []
+        for c in colors:
+            code = str(c).strip().upper()
+            if code in VALID_COLORS and code not in norm_colors:
+                norm_colors.append(code)
+        wubrg = [c for c in norm_colors if c != "C"]
+        want_colorless = "C" in norm_colors
+
+        if wubrg or want_colorless:
+            mode = (color_mode or "any").strip().lower()
+            if mode == "exact":
+                exact_clauses = []
+                if wubrg:
+                    exact_clauses.append({
+                        "$and": [
+                            {"color_identity": {"$all": wubrg}},
+                            {"color_identity": {"$size": len(wubrg)}},
+                        ]
+                    })
+                if want_colorless:
+                    exact_clauses.append({"color_identity": {"$size": 0}})
+                and_clauses.append(exact_clauses[0] if len(exact_clauses) == 1 else {"$or": exact_clauses})
+            elif mode == "within":
+                and_clauses.append({"color_identity": {"$not": {"$elemMatch": {"$nin": wubrg}}}})
+            elif mode == "all":
+                all_clauses = []
+                if wubrg:
+                    all_clauses.append({"color_identity": {"$all": wubrg}})
+                if want_colorless:
+                    all_clauses.append({"color_identity": {"$size": 0}})
+                and_clauses.append(all_clauses[0] if len(all_clauses) == 1 else {"$or": all_clauses})
+            else:
+                any_clauses = []
+                if wubrg:
+                    any_clauses.append({"color_identity": {"$in": wubrg}})
+                if want_colorless:
+                    any_clauses.append({"color_identity": {"$size": 0}})
+                and_clauses.append(any_clauses[0] if len(any_clauses) == 1 else {"$or": any_clauses})
+
+    fmt = (legality or "").strip().lower()
+    if fmt in VALID_LEGALITIES:
+        if fmt == "vintage":
+            and_clauses.append({"legalities.vintage": {"$in": ["legal", "restricted"]}})
+        else:
+            and_clauses.append({f"legalities.{fmt}": "legal"})
+
+    if rarities:
+        norm_rarities = [
+            str(r).strip().lower()
+            for r in rarities
+            if str(r).strip().lower() in VALID_RARITIES
+        ]
+        if norm_rarities:
+            and_clauses.append({"rarity": {"$in": list(dict.fromkeys(norm_rarities))}})
+
+    cmc_cond = {}
+    if cmc_min is not None:
+        cmc_cond["$gte"] = float(cmc_min)
+    if cmc_max is not None:
+        cmc_cond["$lte"] = float(cmc_max)
+    if cmc_cond:
+        and_clauses.append({"cmc": cmc_cond})
+
+    return and_clauses[0] if len(and_clauses) == 1 else {"$and": and_clauses}
+
+
+def _dedupe_card_stream(cursor, limit):
+    """Collect up to `limit` unique-by-name cards from a Mongo cursor."""
     seen = set()
     items = []
     for card in cursor:
@@ -160,7 +254,157 @@ def search_cards_page(name="", card_type="", page=1, page_size=21):
             continue
         seen.add(key)
         items.append(card)
-        if len(items) >= page_size:
+        if len(items) >= limit:
             break
+    return items
 
+
+def _search_cards_in_memory_sort(collection, match_query, sort_by, page, page_size):
+    """Sort by non-indexed fields (cmc / price) using minimal projection without Atlas 32MB sort errors."""
+    projection = {"_id": 1, "name": 1, "cmc": 1, "prices.usd": 1}
+    cursor = collection.find(match_query, projection).limit(MAX_IN_MEMORY_SORT_SCAN)
+
+    deduped = {}
+    for doc in cursor:
+        raw_name = doc.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            continue
+        key = raw_name.strip().lower()
+        usd = _parse_usd_sort_value(doc)
+        if key not in deduped:
+            deduped[key] = {
+                "_id": doc["_id"],
+                "name": raw_name.strip(),
+                "cmc": doc.get("cmc"),
+                "usd": usd,
+            }
+        elif usd is not None:
+            existing_usd = deduped[key]["usd"]
+            if existing_usd is None or usd < existing_usd:
+                deduped[key] = {
+                    "_id": doc["_id"],
+                    "name": raw_name.strip(),
+                    "cmc": doc.get("cmc"),
+                    "usd": usd,
+                }
+
+    rows = list(deduped.values())
+    if not rows:
+        return [], 0
+
+    if sort_by == "cmc_asc":
+        rows.sort(key=lambda r: (r["cmc"] is None, r["cmc"] if isinstance(r["cmc"], (int, float)) else 0.0, r["name"].lower()))
+    elif sort_by == "cmc_desc":
+        rows.sort(key=lambda r: (r["cmc"] is None, -(r["cmc"] if isinstance(r["cmc"], (int, float)) else 0.0), r["name"].lower()))
+    elif sort_by == "price_asc":
+        rows.sort(key=lambda r: (r["usd"] is None, r["usd"] if r["usd"] is not None else 0.0, r["name"].lower()))
+    elif sort_by == "price_desc":
+        rows.sort(key=lambda r: (r["usd"] is None, -(r["usd"] if r["usd"] is not None else 0.0), r["name"].lower()))
+
+    total = len(rows)
+    skip = (page - 1) * page_size
+    page_rows = rows[skip : skip + page_size]
+    if not page_rows:
+        return [], total
+
+    page_ids = [r["_id"] for r in page_rows]
+    docs_by_id = {doc["_id"]: doc for doc in collection.find({"_id": {"$in": page_ids}})}
+    items = [docs_by_id[oid] for oid in page_ids if oid in docs_by_id]
     return items, total
+
+
+def search_cards_page(
+    name="",
+    card_type="",
+    page=1,
+    page_size=21,
+    oracle_text="",
+    colors=None,
+    color_mode="any",
+    legality="",
+    rarities=None,
+    cmc_min=None,
+    cmc_max=None,
+    sort_by="name",
+):
+    """Return (cards, total_count) for one page across the catalog with filters and sorting."""
+    page = max(1, int(page))
+    page_size = max(1, min(int(page_size), 100))
+
+    match_query = build_card_search_query(
+        name=name,
+        card_type=card_type,
+        oracle_text=oracle_text,
+        colors=colors,
+        color_mode=color_mode,
+        legality=legality,
+        rarities=rarities,
+        cmc_min=cmc_min,
+        cmc_max=cmc_max,
+    )
+
+    collection = get_cards_collection()
+    if sort_by in {"cmc_asc", "cmc_desc", "price_asc", "price_desc"}:
+        return _search_cards_in_memory_sort(collection, match_query, sort_by, page, page_size)
+
+    total = collection.count_documents(match_query)
+    if total == 0:
+        return [], 0
+
+    skip = (page - 1) * page_size
+
+    if sort_by == "popular":
+        ranked_query = {"$and": [match_query, {"edhrec_rank": {"$gt": 0}}]}
+        ranked_total = collection.count_documents(ranked_query)
+        items = []
+        if skip < ranked_total:
+            ranked_cursor = (
+                collection
+                .find(ranked_query)
+                .sort([("lang", 1), ("edhrec_rank", 1)])
+                .skip(skip)
+                .limit(page_size + 10)
+            )
+            items = _dedupe_card_stream(ranked_cursor, page_size)
+
+        if len(items) < page_size:
+            unranked_query = {
+                "$and": [
+                    match_query,
+                    {
+                        "$or": [
+                            {"edhrec_rank": {"$exists": False}},
+                            {"edhrec_rank": None},
+                            {"edhrec_rank": {"$lte": 0}},
+                        ]
+                    },
+                ]
+            }
+            unranked_skip = max(0, skip - ranked_total)
+            remaining = page_size - len(items)
+            unranked_cursor = (
+                collection
+                .find(unranked_query)
+                .sort([("lang", 1), ("name", 1)])
+                .skip(unranked_skip)
+                .limit(remaining + 10)
+            )
+            seen = {(c.get("name") or "").strip().lower() for c in items}
+            for card in _dedupe_card_stream(unranked_cursor, remaining + 10):
+                key = (card.get("name") or "").strip().lower()
+                if key and key not in seen:
+                    seen.add(key)
+                    items.append(card)
+                    if len(items) >= page_size:
+                        break
+        return items, total
+
+    # Default: sort on (lang, name) to use the compound index directly without in-memory sorting (Atlas M0 32MB limit)
+    cursor = (
+        collection
+        .find(match_query)
+        .sort([("lang", 1), ("name", 1)])
+        .skip(skip)
+        .limit(page_size + 10)
+    )
+    return _dedupe_card_stream(cursor, page_size), total

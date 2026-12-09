@@ -8,6 +8,59 @@ CARDS_PER_ROW = 7
 ROWS_PER_PAGE = 3
 CARDS_PER_PAGE = CARDS_PER_ROW * ROWS_PER_PAGE  # 21 cards per page
 
+_TYPE_OPTIONS = [
+    "All Types",
+    "Creature",
+    "Instant",
+    "Sorcery",
+    "Land",
+    "Enchantment",
+    "Artifact",
+    "Planeswalker",
+    "Battle",
+    "Legendary",
+]
+
+_SORT_OPTIONS = {
+    "Name (A–Z)": "name",
+    "Most Popular": "popular",
+    "Mana Value (Low–High)": "cmc_asc",
+    "Mana Value (High–Low)": "cmc_desc",
+    "Price (Low–High)": "price_asc",
+    "Price (High–Low)": "price_desc",
+}
+
+_COLOR_OPTIONS = {
+    "W · White": "W",
+    "U · Blue": "U",
+    "B · Black": "B",
+    "R · Red": "R",
+    "G · Green": "G",
+    "C · Colorless": "C",
+}
+
+_COLOR_MATCH_MODES = {
+    "Any selected": "any",
+    "Includes all": "all",
+    "Exact identity": "exact",
+    "Within identity": "within",
+}
+
+_FORMAT_OPTIONS = [
+    "Any Format",
+    "Standard",
+    "Pioneer",
+    "Modern",
+    "Commander",
+    "Legacy",
+    "Vintage",
+    "Pauper",
+]
+
+_RARITY_OPTIONS = ["Common", "Uncommon", "Rare", "Mythic"]
+_CMC_MIN_OPTIONS = ["Any", 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+_CMC_MAX_OPTIONS = ["Any", 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15]
+
 if st.context.theme.type == "light":
     _CARD_TILE_HTML = '<div class="card-root"></div>'
 
@@ -152,7 +205,7 @@ if st.context.theme.type == "light":
     }
     """
 
-if st.context.theme.type == "dark":
+else:
     _CARD_TILE_HTML = '<div class="card-root"></div>'
 
     _CARD_TILE_CSS = """
@@ -339,47 +392,6 @@ def _has_two_image_faces(card):
         and isinstance(faces[1].get("image_uris"), dict)
     )
 
-if st.context.theme.type == "dark":
-    _ELEMENTAL_COLORS = {
-        "W": {
-            "border": "#fef3c7",
-            "glow": "rgba(253, 230, 138, 0.65)",
-            "accent": "#eab308",
-        },
-        "U": {
-            "border": "#38bdf8",
-            "glow": "rgba(56, 189, 248, 0.58)",
-            "accent": "#38bdf8",
-        },
-        "B": {
-            "border": "#a855f7",
-            "glow": "rgba(168, 85, 247, 0.58)",
-            "accent": "#a855f7",
-        },
-        "R": {
-            "border": "#ef4444",
-            "glow": "rgba(239, 68, 68, 0.58)",
-            "accent": "#ef4444",
-        },
-        "G": {
-            "border": "#22c55e",
-            "glow": "rgba(34, 197, 94, 0.58)",
-            "accent": "#22c55e",
-        },
-    }
-
-    _GOLD_STYLE = {
-        "border": "#eab308",
-        "glow": "rgba(234, 179, 8, 0.56)",
-        "accent": "#eab308",
-    }
-
-    _COLORLESS_STYLE = {
-        "border": "#cbd5e1",
-        "glow": "rgba(203, 213, 225, 0.48)",
-        "accent": "#94a3b8",
-    }
-
 if st.context.theme.type == "light":
     _ELEMENTAL_COLORS = {
         "W": {
@@ -406,6 +418,46 @@ if st.context.theme.type == "light":
             "border": "#16a34a",
             "glow": "rgba(22, 163, 74, 0.85)",
             "accent": "#16a34a",
+        },
+    }
+
+    _GOLD_STYLE = {
+        "border": "#eab308",
+        "glow": "rgba(234, 179, 8, 0.56)",
+        "accent": "#eab308",
+    }
+
+    _COLORLESS_STYLE = {
+        "border": "#cbd5e1",
+        "glow": "rgba(203, 213, 225, 0.48)",
+        "accent": "#94a3b8",
+    }
+else:
+    _ELEMENTAL_COLORS = {
+        "W": {
+            "border": "#fef3c7",
+            "glow": "rgba(253, 230, 138, 0.65)",
+            "accent": "#eab308",
+        },
+        "U": {
+            "border": "#38bdf8",
+            "glow": "rgba(56, 189, 248, 0.58)",
+            "accent": "#38bdf8",
+        },
+        "B": {
+            "border": "#a855f7",
+            "glow": "rgba(168, 85, 247, 0.58)",
+            "accent": "#a855f7",
+        },
+        "R": {
+            "border": "#ef4444",
+            "glow": "rgba(239, 68, 68, 0.58)",
+            "accent": "#ef4444",
+        },
+        "G": {
+            "border": "#22c55e",
+            "glow": "rgba(34, 197, 94, 0.58)",
+            "accent": "#22c55e",
         },
     }
 
@@ -750,51 +802,205 @@ def show_focused_card(card, isEditing=False, deck=None, prefix="landing_"):
                 )
 
 
+def _default_applied_filters():
+    """Return empty/default committed advanced filter values."""
+    return {
+        "colors": [],
+        "color_mode": "any",
+        "legality": "",
+        "rarities": [],
+        "cmc_min": None,
+        "cmc_max": None,
+        "oracle_text": "",
+    }
+
+
+def _reset_search_filters(prefix):
+    """Clear all search filter widgets and applied filters for this search bar prefix."""
+    defaults = {
+        f"{prefix}card_search": "",
+        f"{prefix}card_type": "All Types",
+        f"{prefix}sort_by": "Name (A–Z)",
+        f"{prefix}colors": [],
+        f"{prefix}color_mode": "Any selected",
+        f"{prefix}legality": "Any Format",
+        f"{prefix}rarity": [],
+        f"{prefix}cmc_min": "Any",
+        f"{prefix}cmc_max": "Any",
+        f"{prefix}oracle_text": "",
+        f"{prefix}search_page": 1,
+        f"{prefix}applied_filters": _default_applied_filters(),
+    }
+    for key, val in defaults.items():
+        st.session_state[key] = val
+
+
 def search(isEditing=False, deck=None):
     prefix = "edit_" if isEditing else "landing_"
+    applied_key = f"{prefix}applied_filters"
 
-    # Let the user switch between the two search types.
-    search_mode = st.segmented_control(
-        "Search mode",
-        ["By Name", "By Type"],
-        default="By Name",
-        selection_mode="single",
-        label_visibility="collapsed",
-        key=f"{prefix}search_mode",
-    )
+    if st.session_state.pop(f"{prefix}reset_filters_pending", False):
+        _reset_search_filters(prefix)
 
-    # Show the search box or card type options.
-    if search_mode == "By Name":
+    if applied_key not in st.session_state:
+        st.session_state[applied_key] = _default_applied_filters()
+
+    # Primary search row: Name + Type + Sort
+    col_name, col_type, col_sort = st.columns([2.6, 1.3, 1.4], vertical_alignment="center")
+    with col_name:
         query = st.text_input(
             "Search Cards",
             placeholder="Search cards by name...",
             label_visibility="collapsed",
             key=f"{prefix}card_search",
         )
-    else:
+    with col_type:
         card_type = st.selectbox(
             "Card Type",
-            [
-                "Creature",
-                "Instant",
-                "Sorcery",
-                "Land",
-                "Enchantment",
-                "Artifact",
-                "Planeswalker",
-            ],
+            _TYPE_OPTIONS,
             label_visibility="collapsed",
             key=f"{prefix}card_type",
         )
-        query = card_type
+    with col_sort:
+        sort_label = st.selectbox(
+            "Sort By",
+            list(_SORT_OPTIONS.keys()),
+            label_visibility="collapsed",
+            key=f"{prefix}sort_by",
+        )
 
-    # This section handles the search.
-    if query and query.strip():
+    # Constant expander label so Streamlit never resets/collapses the expander while picking filters
+    with st.expander("Filters", expanded=False):
+        with st.form(key=f"{prefix}filters_form", border=False):
+            f_col1, f_col2 = st.columns([2.4, 1.2])
+            with f_col1:
+                selected_color_labels = st.multiselect(
+                    "Colors",
+                    options=list(_COLOR_OPTIONS.keys()),
+                    placeholder="Any color (W, U, B, R, G, Colorless)",
+                    key=f"{prefix}colors",
+                )
+            with f_col2:
+                color_mode_label = st.selectbox(
+                    "Color Match",
+                    options=list(_COLOR_MATCH_MODES.keys()),
+                    key=f"{prefix}color_mode",
+                )
+
+            f_col3, f_col4, f_col5, f_col6 = st.columns([1.2, 1.5, 0.9, 0.9])
+            with f_col3:
+                legality_label = st.selectbox(
+                    "Format Legality",
+                    options=_FORMAT_OPTIONS,
+                    key=f"{prefix}legality",
+                )
+            with f_col4:
+                selected_rarities = st.multiselect(
+                    "Rarity",
+                    options=_RARITY_OPTIONS,
+                    placeholder="Any rarity",
+                    key=f"{prefix}rarity",
+                )
+            with f_col5:
+                cmc_min_val = st.selectbox(
+                    "Min MV",
+                    options=_CMC_MIN_OPTIONS,
+                    key=f"{prefix}cmc_min",
+                )
+            with f_col6:
+                cmc_max_val = st.selectbox(
+                    "Max MV",
+                    options=_CMC_MAX_OPTIONS,
+                    key=f"{prefix}cmc_max",
+                )
+
+            oracle_text = st.text_input(
+                "Rules Text / Keyword",
+                placeholder="Rules text contains (e.g. flying, draw a card, destroy target)...",
+                key=f"{prefix}oracle_text",
+            )
+
+            btn_apply_col, btn_reset_col = st.columns([2, 1])
+            with btn_apply_col:
+                apply_clicked = st.form_submit_button(
+                    "Apply Filters",
+                    type="primary",
+                    use_container_width=True,
+                )
+            with btn_reset_col:
+                reset_clicked = st.form_submit_button(
+                    "Reset Filters",
+                    use_container_width=True,
+                )
+
+        if apply_clicked:
+            st.session_state[applied_key] = {
+                "colors": [_COLOR_OPTIONS[lbl] for lbl in selected_color_labels],
+                "color_mode": _COLOR_MATCH_MODES[color_mode_label],
+                "legality": "" if legality_label == "Any Format" else legality_label.lower(),
+                "rarities": [r.lower() for r in selected_rarities],
+                "cmc_min": None if cmc_min_val == "Any" else cmc_min_val,
+                "cmc_max": None if cmc_max_val == "Any" else cmc_max_val,
+                "oracle_text": (oracle_text or "").strip(),
+            }
+            st.session_state[f"{prefix}search_page"] = 1
+
+        if reset_clicked:
+            st.session_state[f"{prefix}reset_filters_pending"] = True
+            st.session_state[applied_key] = _default_applied_filters()
+            st.rerun()
+
+    applied = st.session_state[applied_key]
+    selected_colors = applied["colors"]
+    color_mode = applied["color_mode"]
+    legality = applied["legality"]
+    rarities = applied["rarities"]
+    cmc_min = applied["cmc_min"]
+    cmc_max = applied["cmc_max"]
+    oracle_text = applied["oracle_text"]
+    sort_by = _SORT_OPTIONS[sort_label]
+
+    summary_parts = []
+    if selected_colors:
+        summary_parts.append("Colors: " + "/".join(selected_colors))
+    if legality:
+        summary_parts.append(legality.capitalize())
+    if rarities:
+        summary_parts.append("Rarity: " + ", ".join(r.capitalize() for r in rarities))
+    if cmc_min is not None or cmc_max is not None:
+        lo = "0" if cmc_min is None else str(cmc_min)
+        hi = "∞" if cmc_max is None else str(cmc_max)
+        summary_parts.append(f"MV {lo}–{hi}")
+    if oracle_text:
+        summary_parts.append(f'Text: "{oracle_text}"')
+    if summary_parts:
+        st.caption("Active filters: " + " · ".join(summary_parts))
+
+    if cmc_min is not None and cmc_max is not None and cmc_min > cmc_max:
+        st.warning("Min Mana Value cannot be greater than Max Mana Value.")
+        return
+
+    has_active_criteria = any([
+        bool((query or "").strip()),
+        card_type != "All Types",
+        bool(selected_colors),
+        bool(legality),
+        bool(rarities),
+        cmc_min is not None,
+        cmc_max is not None,
+        bool((oracle_text or "").strip()),
+    ])
+
+    if has_active_criteria:
         try:
-            # Reset page to 1 whenever search query or mode changes
+            # Reset page to 1 whenever search criteria or sort order changes
             query_track_key = f"{prefix}last_search_query"
             page_state_key = f"{prefix}search_page"
-            current_query_sig = f"{search_mode}:{query.strip().lower()}"
+            current_query_sig = (
+                f"{(query or '').strip().lower()}|{card_type}|{sort_by}|"
+                f"{','.join(selected_colors)}|{color_mode}|{legality}|"
+                f"{','.join(rarities)}|{cmc_min}|{cmc_max}|{(oracle_text or '').strip().lower()}"
+            )
 
             if st.session_state.get(query_track_key) != current_query_sig:
                 st.session_state[query_track_key] = current_query_sig
@@ -803,14 +1009,20 @@ def search(isEditing=False, deck=None):
             current_page = max(1, st.session_state.get(page_state_key, 1))
 
             # Query one deduplicated page directly from MongoDB across the full catalog
-            if search_mode == "By Name":
-                raw_page, total_cards = db.search_cards_page(
-                    name=query, page=current_page, page_size=CARDS_PER_PAGE
-                )
-            else:
-                raw_page, total_cards = db.search_cards_page(
-                    card_type=card_type, page=current_page, page_size=CARDS_PER_PAGE
-                )
+            raw_page, total_cards = db.search_cards_page(
+                name=query,
+                card_type="" if card_type == "All Types" else card_type,
+                page=current_page,
+                page_size=CARDS_PER_PAGE,
+                oracle_text=oracle_text,
+                colors=selected_colors,
+                color_mode=color_mode,
+                legality=legality,
+                rarities=rarities,
+                cmc_min=cmc_min,
+                cmc_max=cmc_max,
+                sort_by=sort_by,
+            )
 
             page_cards = [(card, get_card_image_url(card)) for card in raw_page]
 
@@ -822,42 +1034,43 @@ def search(isEditing=False, deck=None):
 
                 start_idx = (current_page - 1) * CARDS_PER_PAGE
                 end_idx = min(start_idx + len(page_cards), total_cards)
-                if st.context.theme.type == "dark":
-                    # Header info and pagination
-                    if total_pages > 1:
-                        top_col1, top_col2, top_col3, top_col4 = st.columns([3, 1.2, 2, 1.2])
+                muted_color = "#431407" if st.context.theme.type == "light" else "#94a3b8"
 
-                        with top_col1:
-                            st.markdown(
-                                f"<div style='line-height: 2.4; font-size: 15px; font-weight: 600;'>"
-                                f"Search Results <span style='color: #94a3b8; font-weight: 400; font-size: 13px;'>"
-                                f"({total_cards} cards found &bull; showing {start_idx + 1}–{end_idx} &bull; Click any card for details)</span></div>",
-                                unsafe_allow_html=True,
-                            )
+                # Header info and pagination (shown in both light and dark themes)
+                if total_pages > 1:
+                    top_col1, top_col2, top_col3, top_col4 = st.columns([3, 1.2, 2, 1.2])
 
-                        with top_col2:
-                            if st.button("◀ Prev", disabled=(current_page <= 1), key=f"{prefix}prev_top", use_container_width=True):
-                                st.session_state[page_state_key] = current_page - 1
-                                st.rerun()
-
-                        with top_col3:
-                            st.markdown(
-                                f"<div style='text-align: center; line-height: 2.4; font-weight: 600; font-size: 13px;'>"
-                                f"Page {current_page} of {total_pages}</div>",
-                                unsafe_allow_html=True,
-                            )
-
-                        with top_col4:
-                            if st.button("Next ▶", disabled=(current_page >= total_pages), key=f"{prefix}next_top", use_container_width=True):
-                                st.session_state[page_state_key] = current_page + 1
-                                st.rerun()
-                    else:
+                    with top_col1:
                         st.markdown(
                             f"<div style='line-height: 2.4; font-size: 15px; font-weight: 600;'>"
-                            f"Search Results <span style='color: #94a3b8; font-weight: 400; font-size: 13px;'>"
-                            f"({total_cards} cards found &bull; Click any card for details)</span></div>",
+                            f"Search Results <span style='color: {muted_color}; font-weight: 400; font-size: 13px;'>"
+                            f"({total_cards:,} cards found &bull; showing {start_idx + 1}–{end_idx} &bull; Click any card for details)</span></div>",
                             unsafe_allow_html=True,
                         )
+
+                    with top_col2:
+                        if st.button("◀ Prev", disabled=(current_page <= 1), key=f"{prefix}prev_top", use_container_width=True):
+                            st.session_state[page_state_key] = current_page - 1
+                            st.rerun()
+
+                    with top_col3:
+                        st.markdown(
+                            f"<div style='text-align: center; line-height: 2.4; font-weight: 600; font-size: 13px;'>"
+                            f"Page {current_page} of {total_pages}</div>",
+                            unsafe_allow_html=True,
+                        )
+
+                    with top_col4:
+                        if st.button("Next ▶", disabled=(current_page >= total_pages), key=f"{prefix}next_top", use_container_width=True):
+                            st.session_state[page_state_key] = current_page + 1
+                            st.rerun()
+                else:
+                    st.markdown(
+                        f"<div style='line-height: 2.4; font-size: 15px; font-weight: 600;'>"
+                        f"Search Results <span style='color: {muted_color}; font-weight: 400; font-size: 13px;'>"
+                        f"({total_cards:,} cards found &bull; Click any card for details)</span></div>",
+                        unsafe_allow_html=True,
+                    )
 
                 clicked_card = None
 
