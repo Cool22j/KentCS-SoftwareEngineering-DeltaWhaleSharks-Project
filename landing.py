@@ -1,7 +1,10 @@
+import html
+from itertools import zip_longest
+
 import streamlit as st
 import database as db
 import pymongo
-from search import search
+from search import get_card_image_url, search
 
 MANA_RGB = {
     "W": "255, 255, 220",
@@ -44,6 +47,155 @@ if st.context.theme.type == "light":
         """,
         unsafe_allow_html=True,
     )
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _load_marquee_cards(limit=16):
+    """Fetch a color-diverse sample of popular card artworks for the landing background strip."""
+    try:
+        cursor = (
+            db.get_cards_collection()
+            .find(
+                {"lang": "en", "edhrec_rank": {"$gt": 0}},
+                {
+                    "_id": 0,
+                    "name": 1,
+                    "image_uris": 1,
+                    "card_faces": 1,
+                    "color_identity": 1,
+                    "type_line": 1,
+                },
+            )
+            .sort([("lang", 1), ("edhrec_rank", 1)])
+            .limit(50)
+            .max_time_ms(2000)
+        )
+        seen = set()
+        buckets = {"W": [], "U": [], "B": [], "R": [], "G": [], "M": [], "C": []}
+        for card in cursor:
+            name = (card.get("name") or "").strip()
+            if not name or name.lower() in seen:
+                continue
+            if "Basic Land" in (card.get("type_line") or ""):
+                continue
+            url = get_card_image_url(card, preferred_sizes=("small", "normal", "large"))
+            if not url:
+                continue
+            seen.add(name.lower())
+            ci = [c for c in (card.get("color_identity") or []) if c in {"W", "U", "B", "R", "G"}]
+            key = ci[0] if len(ci) == 1 else ("M" if len(ci) > 1 else "C")
+            buckets[key].append((name, url))
+    except (pymongo.errors.PyMongoError, RuntimeError):
+        return []
+
+    selected = []
+    ordered_buckets = [buckets[k] for k in ("U", "R", "G", "W", "B", "M", "C") if buckets[k]]
+    for group in zip_longest(*ordered_buckets):
+        for item in group:
+            if item is not None:
+                selected.append(item)
+                if len(selected) >= limit:
+                    return selected
+    return selected
+
+
+def _render_background_card_marquee():
+    """Render a slow, non-interactive horizontal ribbon of cards behind the hero section."""
+    cards = _load_marquee_cards()
+    if len(cards) < 6:
+        return
+
+    is_light = st.context.theme.type == "light"
+    band_opacity = "0.18" if is_light else "0.16"
+    card_filter = "saturate(0.85) contrast(0.95)" if is_light else "saturate(0.95)"
+
+    tiles = "".join(
+        f"<div class='cs-marquee-card'>"
+        f"<img src='{html.escape(url, quote=True)}' alt='{html.escape(name, quote=True)}' decoding='async' />"
+        f"</div>"
+        for name, url in (cards + cards)
+    )
+
+    st.markdown(
+        f"""
+        <style>
+        [data-testid="stAppViewContainer"] {{
+            isolation: isolate;
+            overflow-x: clip;
+        }}
+        [data-testid="stMain"] {{
+            overflow-x: clip;
+        }}
+        [data-testid="stMainBlockContainer"] {{
+            position: relative;
+        }}
+        [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] > *:not(:has(.cs-card-marquee)) {{
+            position: relative;
+            z-index: 1;
+        }}
+        [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] > *:has(.cs-card-marquee) {{
+            position: static !important;
+            height: 0 !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: visible !important;
+            z-index: 0;
+        }}
+        .cs-card-marquee {{
+            position: absolute;
+            top: 4.5rem;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100vw;
+            overflow: hidden;
+            pointer-events: none;
+            user-select: none;
+            z-index: 0;
+            opacity: {band_opacity};
+            -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+        }}
+        .cs-marquee-track {{
+            display: flex;
+            align-items: center;
+            width: max-content;
+            gap: 18px;
+            padding-right: 18px;
+            animation: cs-card-marquee-scroll 80s linear infinite;
+            will-change: transform;
+        }}
+        .cs-marquee-card {{
+            flex: 0 0 auto;
+            width: clamp(130px, 14vw, 220px);
+            aspect-ratio: 488 / 680;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+            filter: {card_filter};
+        }}
+        .cs-marquee-card img {{
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }}
+        @keyframes cs-card-marquee-scroll {{
+            from {{ transform: translate3d(0, 0, 0); }}
+            to   {{ transform: translate3d(-50%, 0, 0); }}
+        }}
+        @media (prefers-reduced-motion: reduce) {{
+            .cs-marquee-track {{
+                animation: none;
+            }}
+        }}
+        </style>
+        <div class="cs-card-marquee" aria-hidden="true">
+            <div class="cs-marquee-track">{tiles}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 
 # Creates the main title "Card Shark"
 col1, col2, col3 = st.columns([1, 2, 1])
@@ -441,3 +593,5 @@ with col2:
         )
         if st.button("Log In", use_container_width = True, key = "landing_login"):
             st.switch_page("login.py")
+
+_render_background_card_marquee()
